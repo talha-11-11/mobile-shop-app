@@ -3,14 +3,14 @@ Developed by PokitBio
 
 Suggested GitHub repo name: `mobile-shop-app` (the repo name is not shown anywhere in the app).
 
-Mobile shop app: new & used phone stock by IMEI, accessories & repair parts, buying from suppliers and second-hand phones from customers (with CNIC + seller declaration), sales invoices with old-phone exchange, repair jobs, customer/supplier khata, cash/bank/JazzCash/Easypaisa accounts, expenses, reports, and A4/PDF or thermal printing. Works offline and syncs automatically.
+Mobile shop app: new & used phone stock by IMEI, accessories & repair parts, buying from suppliers and second-hand phones from customers (with CNIC + seller declaration), sales invoices with old-phone exchange, repair jobs, customer/supplier ledgers, cash/bank/JazzCash/Easypaisa accounts, expenses, reports, and A4/PDF or thermal printing. Works offline and syncs automatically.
 
 ## Staff roles
 | Role | Can do |
 |---|---|
 | Owner | Everything, staff logins, shop details, cancel invoices, see profit |
-| Manager | Sell, buy (new + used), stock, repairs, khata, payments, expenses — no profit figures |
-| Accounts | Khata, payments, expenses, transfers, deliver repairs, reports with profit, view invoices |
+| Manager | Sell, buy (new + used), stock, repairs, ledgers, payments, expenses — no profit figures |
+| Accounts | Ledgers, payments, expenses, transfers, deliver repairs, reports with profit, view invoices |
 | Repairer | Repair jobs only (create, status, parts used, notes) + view stock |
 
 Permissions are checked on the server, not just hidden in the app.

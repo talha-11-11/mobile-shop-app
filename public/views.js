@@ -7,7 +7,7 @@ const VIEWS = [
   { id: 'stock', label: 'Stock', roles: ['owner', 'manager', 'accounts', 'repairer'] },
   { id: 'buy', label: 'Buy', roles: ['owner', 'manager'] },
   { id: 'repairs', label: 'Repairs', roles: ['owner', 'manager', 'accounts', 'repairer'] },
-  { id: 'khata', label: 'Khata', roles: ['owner', 'manager', 'accounts'] },
+  { id: 'khata', label: 'Ledger', roles: ['owner', 'manager', 'accounts'] },
   { id: 'accounts', label: 'Accounts', roles: ['owner', 'manager', 'accounts'] },
   { id: 'reports', label: 'Reports', roles: ['owner', 'manager', 'accounts'] },
   { id: 'settings', label: 'Settings', roles: ['owner', 'manager', 'accounts', 'repairer'] },
@@ -149,10 +149,10 @@ function vSell() {
       </div>` : ''}
     </div>
   </div><div>
-    <div class="card"><div class="chips"><span class="chip ${c.mode === 'walkin' ? 'on' : ''}" data-act="cartMode" data-v="walkin">Walk-in customer</span><span class="chip ${c.mode === 'party' ? 'on' : ''}" data-act="cartMode" data-v="party">Khata customer</span></div>
+    <div class="card"><div class="chips"><span class="chip ${c.mode === 'walkin' ? 'on' : ''}" data-act="cartMode" data-v="walkin">Walk-in customer</span><span class="chip ${c.mode === 'party' ? 'on' : ''}" data-act="cartMode" data-v="party">Ledger customer</span></div>
       ${c.mode === 'walkin' ? `<div class="f2"><div><label>Name</label><input data-c="wname" value="${esc(c.wname)}"></div><div><label>Phone</label><input data-c="wphone" value="${esc(c.wphone)}" inputmode="tel"></div><div class="full"><label>CNIC (optional)</label><input data-c="wcnic" value="${esc(c.wcnic)}"></div></div>`
       : `<div class="row"><select class="grow" data-c="party_id"><option value="">Select customer…</option>${custs.map(p => `<option value="${p.id}" ${p.id === c.party_id ? 'selected' : ''}>${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select><button class="btn sm" data-act="cartNewCust">+ New</button></div>
-        ${c.party_id ? `<div class="small mut" style="margin-top:6px">Current khata: ${balText(st.bal[c.party_id] || 0)}</div>` : ''}`}
+        ${c.party_id ? `<div class="small mut" style="margin-top:6px">Current ledger: ${balText(st.bal[c.party_id] || 0)}</div>` : ''}`}
       <div class="f2"><div><label>Discount (Rs)</label><input data-c="disc" value="${esc(c.disc)}" inputmode="decimal"></div><div><label>Date</label><input type="date" data-c="date" value="${esc(c.date)}"></div>
       <div><label>Paid now (Rs)</label><input data-c="paid" id="paidin" value="${esc(c.paidSet ? c.paid : '')}" placeholder="full" inputmode="decimal"></div><div><label>Paid by</label><select data-c="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${k === c.method ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="full"><label>Warranty</label><input data-c="warranty" value="${esc(c.warranty)}"></div>
@@ -165,8 +165,8 @@ function cartSum() {
   const k = calcCart(S.cart);
   return `<div class="sum"><span>Subtotal</span><span>${money(k.sub)}</span>${num(S.cart.disc) ? `<span>Discount</span><span>− ${money(S.cart.disc)}</span>` : ''}<span class="b">Total</span><span class="b">${money(k.total)}</span>
   ${k.tiv ? `<span>Old phone exchange</span><span>− ${money(k.tiv)}</span>` : ''}<span>Paid now</span><span>${money(k.paid)}</span>
-  <span class="b">${k.bal > 0 ? 'Udhaar (balance)' : k.bal < 0 ? (S.cart.mode === 'party' ? 'Advance to khata' : 'Return to customer') : 'Balance'}</span><span class="b ${k.bal > 0 ? 'neg' : ''}">${money(Math.abs(k.bal))}</span></div>
-  ${k.bal > 0 && S.cart.mode === 'walkin' ? '<div class="err">Udhaar needs a Khata customer. Select "Khata customer" or take full payment.</div>' : ''}`;
+  <span class="b">${k.bal > 0 ? 'Udhaar (balance)' : k.bal < 0 ? (S.cart.mode === 'party' ? 'Advance to ledger' : 'Return to customer') : 'Balance'}</span><span class="b ${k.bal > 0 ? 'neg' : ''}">${money(Math.abs(k.bal))}</span></div>
+  ${k.bal > 0 && S.cart.mode === 'walkin' ? '<div class="err">Udhaar needs a Ledger customer. Select "Ledger customer" or take full payment.</div>' : ''}`;
 }
 function balText(b) { return b > 0 ? `<b class="pos">${money(b)}</b> to receive` : b < 0 ? `<b class="neg">${money(-b)}</b> to pay` : 'Settled'; }
 document.addEventListener('input', ev => {
@@ -216,8 +216,8 @@ ACT.saleSave = async d => {
     if (it.t === 'qty' && num(it.qty) <= 0) return toast('Quantity must be more than 0', true);
     if (num(it.price) < 0) return toast('Price cannot be negative', true);
   }
-  if (c.mode === 'party' && !c.party_id) return toast('Select the khata customer', true);
-  if (c.mode === 'walkin' && Math.abs(k.bal) > 0.5) return toast(k.bal > 0 ? 'Udhaar needs a Khata customer' : 'Paid amount is more than the bill', true);
+  if (c.mode === 'party' && !c.party_id) return toast('Select the ledger customer', true);
+  if (c.mode === 'walkin' && Math.abs(k.bal) > 0.5) return toast(k.bal > 0 ? 'Udhaar needs a Ledger customer' : 'Paid amount is more than the bill', true);
   if (k.total < 0) return toast('Discount is more than the total', true);
   let tradein = null;
   if (c.ti) {
@@ -250,7 +250,7 @@ function invoiceHtml(s) {
   <table class="d-tot"><tr><td>Subtotal</td><td class="n">${money(s.sub)}</td></tr>${s.discount ? `<tr><td>Discount</td><td class="n">− ${money(s.discount)}</td></tr>` : ''}
   <tr class="b"><td>Total</td><td class="n">${money(s.total)}</td></tr>${tiv ? `<tr><td>Exchange phone</td><td class="n">− ${money(tiv)}</td></tr>` : ''}
   <tr><td>Paid (${METHODS[s.method] || 'Cash'})</td><td class="n">${money(s.paid)}</td></tr><tr class="b"><td>${s.due > 0 ? 'Balance due' : 'Balance'}</td><td class="n">${money(Math.max(s.due, 0))}</td></tr>
-  ${p ? `<tr><td>Total khata balance</td><td class="n">${money(balanceAfter(p.id, s.no))}</td></tr>` : ''}</table>
+  ${p ? `<tr><td>Total ledger balance</td><td class="n">${money(balanceAfter(p.id, s.no))}</td></tr>` : ''}</table>
   ${s.warranty ? `<div class="d-box"><b>Warranty:</b> ${esc(s.warranty)}</div>` : ''}${s.note ? `<div>Note: ${esc(s.note)}</div>` : ''}
   <div class="sign"><div>Customer signature</div><div>For ${esc(shopName())}</div></div>${docFoot()}`;
 }
@@ -418,7 +418,7 @@ function purchaseModal() {
   const total = () => P.items.reduce((a, it) => { const pr = S.st.products[it.product_id]; if (!pr) return a; return a + num(it.cost) * (pr.kind === 'phone' ? parseImeis(it.imeis).length : num(it.qty)); }, 0);
   const m = openModal('New stock purchase', '<div id="pform"></div>', { wide: true, sticky: true });
   const draw = () => {
-    $('#pform', m).innerHTML = `<div class="f2"><div><label>Supplier</label><div class="row"><select class="grow" data-p="party_id"><option value="">Cash purchase (no khata)</option>${sups().map(s => `<option value="${s.id}" ${s.id === P.party_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><button class="btn sm" data-ns>+ New</button></div></div><div><label>Date</label><input type="date" data-p="date" value="${P.date}"></div></div>
+    $('#pform', m).innerHTML = `<div class="f2"><div><label>Supplier</label><div class="row"><select class="grow" data-p="party_id"><option value="">Cash purchase (no ledger)</option>${sups().map(s => `<option value="${s.id}" ${s.id === P.party_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><button class="btn sm" data-ns>+ New</button></div></div><div><label>Date</label><input type="date" data-p="date" value="${P.date}"></div></div>
     ${P.items.map((it, i) => { const pr = S.st.products[it.product_id]; const ph = pr && pr.kind === 'phone';
       return `<div class="itembox"><div class="row"><select class="grow" data-i="${i}" data-f="product_id"><option value="">Select item / model…</option>${['phone', 'accessory', 'part'].map(k => `<optgroup label="${KIND_LABEL[k]}">${prods().filter(x => x.kind === k).map(x => `<option value="${x.id}" ${x.id === it.product_id ? 'selected' : ''}>${esc(pname(x))}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn sm" data-np="${i}">+ New model</button>${P.items.length > 1 ? `<button class="x" style="width:34px" data-rm="${i}">×</button>` : ''}</div>
       ${pr ? `<div class="f3">${ph ? `<div><label>Condition</label><select data-i="${i}" data-f="condition"><option value="new" ${it.condition === 'new' ? 'selected' : ''}>New (box pack)</option><option value="used" ${it.condition === 'used' ? 'selected' : ''}>Used</option></select></div>` : `<div><label>Quantity</label><input inputmode="numeric" data-i="${i}" data-f="qty" value="${esc(it.qty)}"></div>`}
@@ -429,7 +429,7 @@ function purchaseModal() {
     <div id="ptot" style="margin-top:10px"></div><div class="err" id="perr"></div><div class="mf"><button class="btn p" data-save>Save purchase</button></div>`;
     tot();
   };
-  const tot = () => { const t = total(), paid = num(P.paid); $('#ptot', m).innerHTML = `<div class="sum"><span class="b">Total</span><span class="b">${money(t)}</span><span>Paid</span><span>${money(paid)}</span><span>${P.party_id ? 'Goes to supplier khata' : 'Unpaid'}</span><span class="${t - paid > 0 ? 'neg' : ''}">${money(t - paid)}</span></div>`; $$('[data-cnt]', m).forEach(e => e.textContent = parseImeis(P.items[+e.dataset.cnt].imeis).length + ' phones'); };
+  const tot = () => { const t = total(), paid = num(P.paid); $('#ptot', m).innerHTML = `<div class="sum"><span class="b">Total</span><span class="b">${money(t)}</span><span>Paid</span><span>${money(paid)}</span><span>${P.party_id ? 'Goes to supplier ledger' : 'Unpaid'}</span><span class="${t - paid > 0 ? 'neg' : ''}">${money(t - paid)}</span></div>`; $$('[data-cnt]', m).forEach(e => e.textContent = parseImeis(P.items[+e.dataset.cnt].imeis).length + ' phones'); };
   m.addEventListener('input', ev => { const el = ev.target; if (el.dataset.p) P[el.dataset.p] = el.value; if (el.dataset.i) P.items[+el.dataset.i][el.dataset.f] = el.value; tot(); });
   m.addEventListener('change', ev => { const el = ev.target; if (el.dataset.f === 'product_id' || el.dataset.p === 'party_id') { if (el.dataset.i) { const it = P.items[+el.dataset.i]; it.product_id = el.value; const pr = S.st.products[el.value]; it.price = pr ? pr.price || '' : ''; } else P.party_id = el.value; draw(); } });
   m.addEventListener('click', async ev => {
@@ -530,7 +530,7 @@ ACT.newJob = () => {
   const custs = Object.values(S.st.parties).filter(p => p.type === 'customer').sort((a, b) => a.name.localeCompare(b.name));
   const m = openModal('New repair job', `<form><div class="f2">
     <div><label>Customer name *</label><input name="name" required></div><div><label>Phone *</label><input name="phone" inputmode="tel" required></div>
-    <div class="full"><label>Khata customer (optional — for udhaar)</label><select name="party_id"><option value="">— none —</option>${custs.map(p => `<option value="${p.id}">${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select></div>
+    <div class="full"><label>Ledger customer (optional — for udhaar)</label><select name="party_id"><option value="">— none —</option>${custs.map(p => `<option value="${p.id}">${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select></div>
     <div><label>Device *</label><input name="device" required placeholder="Redmi Note 12"></div><div><label>IMEI</label><input name="imei" inputmode="numeric"></div>
     <div class="full"><label>Problem *</label><input name="issue" required placeholder="Screen broken, not charging…"></div>
     <div><label>Received with</label><input name="received" placeholder="SIM tray, cover, no charger"></div><div><label>Lock code / pattern</label><input name="lock"></div>
@@ -592,11 +592,11 @@ function jobView(id) {
       <div><label>Paid now (Rs)</label><input name="paid" inputmode="decimal" placeholder="balance"></div><div><label>Paid by</label>${methodSelect()}</div></div>
       <div class="small mut" id="dbal" style="margin-top:8px"></div><div class="err"></div><div class="mf"><button class="btn ok">Deliver</button></div></form>`);
     const fm = $('form', mm);
-    const calc = () => { const f = formData(fm); const ch = f.returned ? num(f.charge) : num(f.charge); const paid = f.paid === '' ? Math.max(ch - num(r.advance), 0) : num(f.paid); const bal = ch - num(r.advance) - paid; $('#dbal', mm).innerHTML = bal > 0 ? `Balance <b class="neg">${money(bal)}</b> ${r.party_id ? 'goes to khata' : '— needs a khata customer'}` : bal < 0 ? `Return <b>${money(-bal)}</b> of advance to customer` : 'Fully paid'; return { f, ch, paid, bal }; };
+    const calc = () => { const f = formData(fm); const ch = f.returned ? num(f.charge) : num(f.charge); const paid = f.paid === '' ? Math.max(ch - num(r.advance), 0) : num(f.paid); const bal = ch - num(r.advance) - paid; $('#dbal', mm).innerHTML = bal > 0 ? `Balance <b class="neg">${money(bal)}</b> ${r.party_id ? 'goes to ledger' : '— needs a ledger customer'}` : bal < 0 ? `Return <b>${money(-bal)}</b> of advance to customer` : 'Fully paid'; return { f, ch, paid, bal }; };
     fm.oninput = calc; calc();
     fm.onsubmit = async ev => {
       ev.preventDefault(); const { f, ch, paid, bal } = calc();
-      if (bal > 0.5 && !r.party_id) { $('.err', mm).textContent = 'Walk-in customer must pay the full bill (or create the job for a khata customer).'; return; }
+      if (bal > 0.5 && !r.party_id) { $('.err', mm).textContent = 'Walk-in customer must pay the full bill (or create the job for a ledger customer).'; return; }
       const realPaid = bal < 0 ? paid + bal : paid; // advance refund
       await emit('repair.deliver', { id, date: today(), charge: ch, paid: realPaid, method: f.method, returned: !!f.returned });
       mm.close(); m.close(); toast('Delivered'); printChoice('Repair bill', repairBillHtml(S.st.repairs[id]));
@@ -616,7 +616,7 @@ function vKhata() {
     return `<div class="list">${arr.length ? arr.map(p => { const b = st.bal[p.id] || 0; return `<div class="li" data-act="party" data-id="${p.id}"><div><div class="t">${esc(p.name)}</div><div class="m">${esc(p.phone || '')}${p.cnic ? ' · ' + esc(p.cnic) : ''}</div></div><div class="r"><div class="t ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'mut'}">${money(Math.abs(b))}</div><div class="small mut">${b > 0 ? 'to receive' : b < 0 ? 'to pay' : 'settled'}</div></div></div>`; }).join('') : '<div class="empty">No one here yet</div>'}</div>`;
   };
   let tr = 0, tp = 0; for (const p of Object.values(S.st.parties)) { const b = S.st.bal[p.id] || 0; if (b > 0) tr += b; else tp -= b; }
-  return `<div class="row between"><h2>Khata</h2><button class="btn p" data-act="partyNew" data-t="${tab}">+ Add ${tab}</button></div>
+  return `<div class="row between"><h2>Ledger</h2><button class="btn p" data-act="partyNew" data-t="${tab}">+ Add ${tab}</button></div>
   <div class="tiles" style="grid-template-columns:1fr 1fr"><div class="tile"><div class="k">Total to receive</div><div class="v pos">${money(tr)}</div></div><div class="tile"><div class="k">Total to pay</div><div class="v neg">${money(tp)}</div></div></div>
   <div class="chips"><span class="chip ${tab === 'customer' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="customer">Customers</span><span class="chip ${tab === 'supplier' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="supplier">Suppliers</span><span class="chip ${S.ui.khDue === '1' ? 'on' : ''}" data-act="ui" data-k="khDue" data-v="${S.ui.khDue === '1' ? '' : '1'}">With balance only</span></div>
   <input data-ui="khQ" value="${esc(S.ui.khQ || '')}" placeholder="Search name, phone, CNIC" style="margin-bottom:10px"><div id="list">${S.ui.list()}</div>`;
@@ -782,7 +782,7 @@ function vSettings() {
     <div><label>Default warranty</label><input name="warranty" value="${esc(s.warranty)}"></div><div><label>Default print</label><select name="printMode"><option value="a4" ${s.printMode !== 'thermal' ? 'selected' : ''}>A4 / PDF</option><option value="thermal" ${s.printMode === 'thermal' ? 'selected' : ''}>Thermal 80mm</option></select></div>
     <div class="full"><label>Terms at bottom of invoice</label><textarea name="terms">${esc(s.terms)}</textarea></div></div><div class="mf"><button class="btn p">Save shop details</button></div></form></div>
   <div class="card"><div class="row between"><h3 style="margin:0">Staff logins</h3><button class="btn p" data-act="userNew">+ Add staff</button></div>
-    <p class="small mut">Owner: everything · Manager: sell, buy, stock, repairs, khata, expenses (no profit figures) · Accounts: khata, payments, expenses, reports · Repairer: repair jobs only</p>
+    <p class="small mut">Owner: everything · Manager: sell, buy, stock, repairs, ledger, expenses (no profit figures) · Accounts: ledger, payments, expenses, reports · Repairer: repair jobs only</p>
     <div class="list">${S.users.map(u => `<div class="li" data-act="userEdit" data-id="${u.id}"><div><div class="t">${esc(u.name)} ${u.active ? '' : '<span class="tag red">Disabled</span>'}</div><div class="m">${esc(u.username)}</div></div><div class="r"><span class="tag blue">${ROLE_LABEL[u.role]}</span></div></div>`).join('')}</div></div>` : ''}
   <div class="card"><h3 style="margin-top:0">Sync</h3><div class="small">${S.online ? 'Online' : 'Offline'} · ${S.outbox.length} entries waiting · ${S.events.length} records on this device${S.lastSync ? ' · last sync ' + fmtTime(S.lastSync) : ''}</div>
     <p class="small mut">The app works without internet. Everything you save is kept on this device and uploads automatically when internet comes back.</p><button class="btn" data-act="syncNow">Sync now</button>
