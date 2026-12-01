@@ -144,6 +144,18 @@ const publicUser = u => ({ id: u.id, username: u.username, name: u.name, role: u
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 
+/* ---------- PokitBio usage tracking (reports wake-ups, awake time and app opens to PokitBio Engine) ---------- */
+const PB = (e, p = '') => fetch('https://pokitbio-leaddesk.onrender.com/beacon?k=e864638caa071184df4e4102&e=' + e
+  + '&app=' + encodeURIComponent(process.env.RENDER_SERVICE_NAME || 'mobile-shop-app')
+  + '&u=' + encodeURIComponent(process.env.RENDER_EXTERNAL_URL || '')
+  + '&p=' + encodeURIComponent(p), { method: 'POST' }).catch(() => {});
+PB('start'); setInterval(() => PB('alive'), 5 * 60000).unref();
+app.use((req, res, next) => {
+  if (req.method === 'GET' && (req.get('accept') || '').includes('text/html')
+    && !req.path.split('/').pop().includes('.') && !/PokitBio-Monitor|Render|bot|crawl|spider/i.test(req.get('user-agent') || '')) PB('view', req.path);
+  next();
+});
+
 function auth(req, res, next) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, '');
   const p = verify(tok);
