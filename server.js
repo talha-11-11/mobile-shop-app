@@ -149,7 +149,7 @@ const PB = (e, p = '') => fetch('https://pokitbio-leaddesk.onrender.com/beacon?k
   + '&app=' + encodeURIComponent(process.env.RENDER_SERVICE_NAME || 'mobile-shop-app')
   + '&u=' + encodeURIComponent(process.env.RENDER_EXTERNAL_URL || '')
   + '&p=' + encodeURIComponent(p), { method: 'POST' }).catch(() => {});
-PB('start'); setInterval(() => PB('alive'), 5 * 60000).unref();
+PB('start'); // no 5-min 'alive' beacon: it kept Lead Desk awake on Render's free plan
 app.use((req, res, next) => {
   if (req.method === 'GET' && (req.get('accept') || '').includes('text/html')
     && !req.path.split('/').pop().includes('.') && !/PokitBio-Monitor|Render|bot|crawl|spider/i.test(req.get('user-agent') || '')) PB('view', req.path);
