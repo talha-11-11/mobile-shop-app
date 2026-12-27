@@ -40,6 +40,7 @@ const PERMS = {
   'repair.add': ['owner', 'manager', 'repairer'],
   'repair.update': ['owner', 'manager', 'repairer'],
   'repair.deliver': ['owner', 'manager', 'accounts'],
+  'repair.comeback': ['owner', 'manager', 'accounts'],
 };
 
 // ---------- PIN hashing & tokens ----------
@@ -205,6 +206,18 @@ app.post('/api/users', auth, ownerOnly, async (req, res) => {
   await refreshUsers(); res.json({ ok: true, users: userCache.map(publicUser) });
 });
 
+// One tap: add ready-made staff logins (skips any username that already exists)
+app.post('/api/users/demo', auth, ownerOnly, async (req, res) => {
+  const list = [['manager', 'Manager', 'manager', '2222'], ['accounts', 'Accounts', 'accounts', '3333'], ['repair1', 'Repairer 1', 'repairer', '4444'], ['repair2', 'Repairer 2', 'repairer', '5555']];
+  const added = [];
+  for (const [username, name, role, pin] of list) {
+    if (userCache.some(u => u.username.toLowerCase() === username)) continue;
+    await store.addUser({ id: crypto.randomUUID(), username, name, role, pin_hash: hashPin(pin) });
+    added.push({ username, name, role, pin });
+  }
+  await refreshUsers(); res.json({ ok: true, added, users: userCache.map(publicUser) });
+});
+
 app.patch('/api/users/:id', auth, ownerOnly, async (req, res) => {
   const u = userCache.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: 'Not found' });
@@ -248,6 +261,9 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.ht
 
 (async () => {
   await store.init();
+  await refreshUsers();
+  // one-time rename of the old owner label
+  for (const u of userCache) if (u.name === 'Ateeq (Owner)') await store.updateUser(u.id, { name: 'Owner' });
   await refreshUsers();
   if (!userCache.length) {
     await store.addUser({ id: crypto.randomUUID(), username: 'owner', name: 'Owner', role: 'owner', pin_hash: hashPin(process.env.OWNER_PIN || '1234') });

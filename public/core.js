@@ -321,13 +321,17 @@ function reduce(evs) {
 
       case 'repair.add': {
         seeNum(d.no);
-        st.repairs[d.id] = { ...d, status: 'received', parts: [], log: [{ at: e.ts, by, text: 'Job received' }], by, pending, at: e.ts };
+        st.repairs[d.id] = { ...d, status: 'received', parts: [], bills: [], comebacks: 0, comebackLog: [], done_by: '', charge: 0, paid: 0, log: [{ at: e.ts, by, text: 'Job received' }], by, pending, at: e.ts };
         if (num(d.advance)) cash(d.method, num(d.advance), d.date, 'Repair advance ' + d.no + ' — ' + d.name, d.no, 'repair');
         break;
       }
       case 'repair.update': {
         const r = st.repairs[d.id]; if (!r) break;
-        if (d.status && d.status !== r.status) { r.status = d.status; r.log.push({ at: e.ts, by, text: 'Status: ' + REPAIR_STATUS[d.status] }); }
+        if (d.cantfix !== undefined) r.cantFix = !!d.cantfix;
+        if (d.status && d.status !== r.status) {
+          r.status = d.status; r.log.push({ at: e.ts, by, text: d.status === 'ready' ? (r.cantFix ? 'Could not fix — ready to return' : 'Work completed — ready') : 'Status: ' + REPAIR_STATUS[d.status] });
+          if (d.status === 'ready') { r.done_by = r.assigned_to || e.user_id || ''; r.doneAt = e.ts ? new Date(e.ts).toISOString().slice(0, 10) : today(); }
+        }
         if (d.assigned_to !== undefined && d.assigned_to !== r.assigned_to) { r.assigned_to = d.assigned_to; const u = S.users.find(x => x.id === d.assigned_to); r.log.push({ at: e.ts, by, text: 'Assigned to ' + (u ? u.name : 'nobody') }); }
         if (d.estimate != null && num(d.estimate) !== num(r.estimate)) { r.estimate = num(d.estimate); r.log.push({ at: e.ts, by, text: 'Estimate: ' + money(d.estimate) }); }
         if (d.note) r.log.push({ at: e.ts, by, text: d.note });
@@ -339,15 +343,29 @@ function reduce(evs) {
         }
         break;
       }
+      case 'repair.comeback': {
+        const r = st.repairs[d.id]; if (!r || !['delivered', 'returned'].includes(r.status)) break;
+        const tech = d.assigned_to || r.done_by || r.assigned_to || '';
+        r.status = 'received'; r.comebacks = (r.comebacks || 0) + 1; r.warrantyFree = !!d.free; r.comebackReason = d.reason || '';
+        r.comebackLog.push({ date: d.date, reason: d.reason || '', tech: r.done_by || '', free: !!d.free });
+        r.assigned_to = tech;
+        const u = S.users.find(x => x.id === tech);
+        r.log.push({ at: e.ts, by, text: 'Came back' + (d.free ? ' (free — warranty)' : '') + ': ' + (d.reason || '') + ' — sent back to ' + (u ? u.name : 'technician') });
+        break;
+      }
       case 'repair.deliver': {
         const r = st.repairs[d.id]; if (!r || r.status === 'delivered' || r.status === 'returned') break;
-        r.status = d.returned ? 'returned' : 'delivered'; r.charge = num(d.charge); r.paid = num(d.paid); r.payMethod = d.method; r.deliveredOn = d.date;
-        r.log.push({ at: e.ts, by, text: (d.returned ? 'Returned to customer' : 'Delivered') + ' — bill ' + money(d.charge) });
+        // a job can be delivered more than once if it came back; each delivery is its own bill
+        const first = !r.bills.length, adv = first ? num(r.advance) : 0;
+        r.status = d.returned ? 'returned' : 'delivered';
+        r.bills.push({ date: d.date, charge: num(d.charge), paid: num(d.paid), method: d.method, comeback: !first, tech: r.done_by || r.assigned_to || '' });
+        r.charge = r.bills.reduce((a, b) => a + b.charge, 0); r.paid = r.bills.reduce((a, b) => a + b.paid, 0);
+        r.lastCharge = num(d.charge); r.lastPaid = num(d.paid); r.lastAdvance = adv; r.payMethod = d.method; r.deliveredOn = d.date; r.cantFix = false;
+        r.log.push({ at: e.ts, by, text: (d.returned ? 'Returned to customer' : 'Delivered') + (first ? '' : ' (after comeback)') + ' — bill ' + money(d.charge) });
         if (num(d.paid)) cash(d.method, num(d.paid), d.date, 'Repair ' + r.no + ' — ' + r.name, r.no, 'repair');
-        if (num(d.paid) < 0) { /* refund of advance */ }
         if (r.party_id) {
-          ledger(r.party_id, { date: d.date, ref: r.no, desc: 'Repair: ' + r.device, dr: r.charge, cr: 0 });
-          const got = num(r.advance) + num(d.paid);
+          if (num(d.charge)) ledger(r.party_id, { date: d.date, ref: r.no, desc: 'Repair: ' + r.device + (first ? '' : ' (comeback)'), dr: num(d.charge), cr: 0 });
+          const got = adv + num(d.paid);
           if (got) ledger(r.party_id, { date: d.date, ref: r.no, desc: 'Paid for repair', dr: 0, cr: got });
         }
         break;

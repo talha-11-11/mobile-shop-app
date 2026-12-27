@@ -13,7 +13,9 @@ GitHub repo: `talha-11-11/mobile-shop-app`
   - Customer returns (load from the invoice): good items go back to stock, faulty ones go to *Faulty stock*. The value is refunded or credited to the ledger.
   - Return to supplier: send faulty (or good) parts back. The supplier's ledger is adjusted, or record a refund received.
   - Faulty stock: move good → faulty, mark faulty as checked OK, or scrap.
-- **Repairs:** job slip, advance, technician, status, parts used from stock, delivery bill.
+- **Repairs:** job slip, advance, assign a technician, parts used from stock, delivery bill, and a WhatsApp "phone is ready" message.
+  - **Technicians** log in and see **My jobs**: *Start work*, *Mark complete* (with a note of what they did) or *Can't fix*.
+  - **Comebacks:** if a delivered phone comes back, *Phone came back* reopens the job and sends it back to the technician who fixed it (free under warranty, or with an extra charge). Reports show jobs done, comebacks and comeback % per technician.
 - **Phones:** new and used by IMEI, IMEI history, buying used phones with CNIC and seller declaration, exchange (trade-in) on a sale.
 - **Ledger** for customers and suppliers, **Accounts** (cash, bank, JazzCash, Easypaisa, expenses, day book), **Reports** (wholesale vs retail sales, returns, faulty stock value, profit).
 - **Invoices as PDF:** A4 or 80mm thermal, plus WhatsApp invoice text.
@@ -27,6 +29,8 @@ GitHub repo: `talha-11-11/mobile-shop-app`
 | Repairer | Repair jobs only, plus a view of stock |
 
 Permissions are checked on the server.
+
+**Ready-made staff logins:** Settings → *Add ready-made staff logins* creates `manager` (PIN 2222), `accounts` (3333), `repair1` (4444) and `repair2` (5555). Rename them and change the PINs as needed.
 
 ## Hosting — PokitBio laptop (Cloudflare Tunnel)
 This app runs on the PokitBio laptop and is served through the Cloudflare Tunnel, not Render.

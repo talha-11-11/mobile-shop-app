@@ -83,7 +83,8 @@ function vHome() {
   const sales = Object.values(st.sales).filter(s => !s.void);
   const ts = sales.filter(s => s.date === t);
   const rep = Object.values(st.repairs);
-  const repToday = rep.filter(r => r.deliveredOn === t && r.status === 'delivered');
+  const billsToday = []; for (const r of rep) for (const b of r.bills || []) if (b.date === t) billsToday.push({ r, b });
+  const repToday = billsToday.map(x => ({ charge: x.b.charge, parts: x.b.comeback ? [] : x.r.parts }));
   const cashTotal = Object.values(st.cashBal).reduce((a, b) => a + b, 0);
   let pn = 0, pu = 0; for (const k of Object.values(st.pstock)) { pn += k.new; pu += k.used; }
   let recv = 0, pay = 0; for (const id in st.bal) { const b = st.bal[id]; if (b > 0) recv += b; else pay -= b; }
@@ -688,7 +689,7 @@ function usedReceiptHtml(p) {
 
 // ================= REPAIRS =================
 function vRepairs() {
-  const tab = S.ui.repTab || 'active';
+  const tab = S.ui.repTab || (is('repairer') ? 'mine' : 'active');
   S.ui.list = () => {
     const q = String(S.ui.repQ || '').toLowerCase().trim();
     let arr = Object.values(S.st.repairs).sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -696,10 +697,11 @@ function vRepairs() {
     if (tab === 'ready') arr = arr.filter(r => r.status === 'ready');
     if (tab === 'mine') arr = arr.filter(r => r.assigned_to === S.user.id && !['delivered', 'returned'].includes(r.status));
     if (tab === 'done') arr = arr.filter(r => ['delivered', 'returned'].includes(r.status));
+    if (tab === 'back') arr = arr.filter(r => r.comebacks > 0);
     if (q) arr = arr.filter(r => (r.no + ' ' + r.name + ' ' + r.phone + ' ' + r.device + ' ' + (r.imei || '')).toLowerCase().includes(q));
-    return `<div class="list">${arr.length ? arr.slice(0, 200).map(r => `<div class="li" data-act="job" data-id="${r.id}"><div><div class="t">${esc(r.no)} · ${esc(r.device)} ${statusTag(r.status)}${r.pending ? ' <span class="tag gold">not synced</span>' : ''}</div><div class="m">${esc(r.name)} · ${esc(r.phone)} · ${esc(r.issue)}</div><div class="m">${fmtDate(r.date)}${r.assigned_to ? ' · ' + esc(userName(r.assigned_to)) : ' · not assigned'}${r.due ? ' · due ' + fmtDate(r.due) : ''}</div></div><div class="r">${money(r.charge != null && r.status === 'delivered' ? r.charge : r.estimate)}</div></div>`).join('') : '<div class="empty">No jobs here</div>'}</div>`;
+    return `<div class="list">${arr.length ? arr.slice(0, 200).map(r => `<div class="li" data-act="job" data-id="${r.id}"><div><div class="t">${esc(r.no)} · ${esc(r.device)} ${statusTag(r.status)}${r.comebacks ? ` <span class="tag red">Came back${r.comebacks > 1 ? ' ×' + r.comebacks : ''}</span>` : ''}${r.cantFix && r.status === 'ready' ? ' <span class="tag red">Not fixable</span>' : ''}${r.pending ? ' <span class="tag gold">not synced</span>' : ''}</div><div class="m">${esc(r.name)} · ${esc(r.phone)} · ${esc(r.issue)}</div><div class="m">${fmtDate(r.date)}${r.assigned_to ? ' · ' + esc(userName(r.assigned_to)) : ' · not assigned'}${r.due ? ' · due ' + fmtDate(r.due) : ''}</div></div><div class="r">${money(r.bills && r.bills.length && ['delivered', 'returned'].includes(r.status) ? r.charge : r.estimate)}</div></div>`).join('') : '<div class="empty">No jobs here</div>'}</div>`;
   };
-  const tabs = [['active', 'In shop'], ['ready', 'Ready'], ...(is('repairer') ? [['mine', 'My jobs']] : []), ['done', 'Delivered'], ['all', 'All']];
+  const tabs = [...(is('repairer') ? [['mine', 'My jobs']] : []), ['active', 'In shop'], ['ready', 'Ready'], ['back', 'Came back'], ['done', 'Delivered'], ['all', 'All']];
   return `<div class="row between"><h2>Repairs</h2>${!is('accounts') ? '<button class="btn p" data-act="newJob">+ New job</button>' : ''}</div>
   <div class="chips">${tabs.map(([k, l]) => `<span class="chip ${tab === k ? 'on' : ''}" data-act="ui" data-k="repTab" data-v="${k}">${l}</span>`).join('')}</div>
   <input data-ui="repQ" value="${esc(S.ui.repQ || '')}" placeholder="Search job no, name, phone, device, IMEI" style="margin-bottom:10px"><div id="list">${S.ui.list()}</div>`;
@@ -733,10 +735,11 @@ function jobSlipHtml(r) {
 }
 function repairBillHtml(r) {
   const parts = r.parts.reduce((a, p) => a + num(p.price) * num(p.qty), 0);
-  return `${docHead('Repair Bill', r.no, r.deliveredOn || today())}<div class="d-box"><b>Customer:</b> ${esc(r.name)} · ${esc(r.phone)}</div>
+  const cb = r.bills.length > 1, ch = r.bills.length ? r.lastCharge : num(r.charge), adv = r.bills.length ? r.lastAdvance : num(r.advance), pd = r.bills.length ? r.lastPaid : num(r.paid);
+  return `${docHead(cb ? 'Repair Bill (Comeback)' : 'Repair Bill', r.no, r.deliveredOn || today())}<div class="d-box"><b>Customer:</b> ${esc(r.name)} · ${esc(r.phone)}</div>
   <table><tr><th>Device</th><td>${esc(r.device)}${r.imei ? ' · IMEI ' + esc(r.imei) : ''}</td></tr><tr><th>Work</th><td>${esc(r.issue)}${r.status === 'returned' ? ' — returned without repair' : ''}</td></tr>
   ${r.parts.map(p => `<tr><th>Part</th><td>${num(p.qty)} × ${esc(pname(S.st.products[p.product_id]))}${num(p.price) ? ' — ' + money(num(p.price) * num(p.qty)) : ''}</td></tr>`).join('')}</table>
-  <table class="d-tot">${parts ? `<tr><td>Parts</td><td class="n">${money(parts)}</td></tr>` : ''}<tr class="b"><td>Total bill</td><td class="n">${money(r.charge)}</td></tr><tr><td>Advance</td><td class="n">${money(r.advance)}</td></tr><tr><td>Paid now</td><td class="n">${money(r.paid)}</td></tr><tr class="b"><td>Balance</td><td class="n">${money(Math.max(num(r.charge) - num(r.advance) - num(r.paid), 0))}</td></tr></table>
+  <table class="d-tot">${parts ? `<tr><td>Parts</td><td class="n">${money(parts)}</td></tr>` : ''}<tr class="b"><td>Total bill</td><td class="n">${money(ch)}</td></tr>${adv ? `<tr><td>Advance</td><td class="n">${money(adv)}</td></tr>` : ''}<tr><td>Paid now</td><td class="n">${money(pd)}</td></tr><tr class="b"><td>Balance</td><td class="n">${money(Math.max(ch - adv - pd, 0))}</td></tr></table>
   ${docFoot()}`;
 }
 ACT.job = d => jobView(d.id);
@@ -745,18 +748,40 @@ function jobView(id) {
   const open = !['delivered', 'returned'].includes(r.status);
   const partsList = Object.values(st.products).filter(p => p.kind !== 'phone').sort((a, b) => (a.kind + pname(a)).localeCompare(b.kind + pname(b)));
   const partsTotal = r.parts.reduce((a, p) => a + num(p.price) * num(p.qty), 0);
-  const m = openModal('Job ' + r.no, `<div class="row between"><div class="t">${esc(r.device)} ${statusTag(r.status)}</div><div>${money(r.estimate)} est.</div></div>
+  const mine = r.assigned_to === S.user.id || !r.assigned_to;
+  const canWork = open && (is('owner', 'manager') || (is('repairer') && mine));
+  const readyMsg = `Assalam o Alaikum ${r.name}, your ${r.device} (job ${r.no}) is ready for collection at ${shopName()}.${num(r.estimate) && !r.cantFix ? ' Bill: ' + money(r.estimate) + '.' : ''}${r.cantFix ? ' Unfortunately it could not be repaired.' : ''} Shukriya.`;
+  const m = openModal('Job ' + r.no, `<div class="row between"><div class="t">${esc(r.device)} ${statusTag(r.status)}${r.comebacks ? ` <span class="tag red">Came back${r.comebacks > 1 ? ' ×' + r.comebacks : ''}</span>` : ''}</div><div>${money(r.estimate)} est.</div></div>
+    ${r.comebacks && open ? `<div class="notice warn" style="margin:8px 0"><b>Came back:</b> ${esc(r.comebackReason || '')}${r.warrantyFree ? ' — free (warranty)' : ''}</div>` : ''}
     <div class="small" style="margin:6px 0">${esc(r.name)} · <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>${r.imei ? ' · IMEI ' + esc(r.imei) : ''}</div>
     <div class="small"><b>Problem:</b> ${esc(r.issue)}</div>${r.received ? `<div class="small"><b>Received with:</b> ${esc(r.received)}</div>` : ''}${r.lock ? `<div class="small"><b>Lock:</b> ${esc(r.lock)}</div>` : ''}
     <div class="small"><b>Advance:</b> ${money(r.advance)} · <b>Ready by:</b> ${fmtDate(r.due)} · <b>Technician:</b> ${esc(userName(r.assigned_to) || 'not assigned')}</div>
-    ${open ? `<h3>Update</h3><div class="chips">${['received', 'in_progress', 'ready'].map(s => `<span class="chip ${r.status === s ? 'on' : ''}" data-st="${s}">${REPAIR_STATUS[s]}</span>`).join('')}</div>
+    ${r.done_by ? `<div class="small"><b>Last fixed by:</b> ${esc(userName(r.done_by) || '—')}${r.doneAt ? ' on ' + fmtDate(r.doneAt) : ''}</div>` : ''}
+    ${canWork ? `<div class="row" style="margin:12px 0 4px">${r.status === 'received' ? '<button class="btn" data-wk="start">▶ Start work</button>' : ''}${r.status !== 'ready' ? '<button class="btn ok" data-wk="done">✓ Mark complete</button><button class="btn d" data-wk="cant">Can\'t fix</button>' : '<button class="btn" data-wk="reopen">↺ Back to repair</button>'}</div>` : ''}
+    ${open && r.status === 'ready' && r.phone ? `<div style="margin:6px 0"><a class="btn sm" target="_blank" href="https://wa.me/${waNum(r.phone)}?text=${encodeURIComponent(readyMsg)}">WhatsApp customer: phone is ready</a></div>` : ''}
+    ${open && is('owner', 'manager') ? `<h3>Update</h3><div class="chips">${['received', 'in_progress', 'ready'].map(s => `<span class="chip ${r.status === s ? 'on' : ''}" data-st="${s}">${REPAIR_STATUS[s]}</span>`).join('')}</div>
     <div class="f2"><div><label>Technician</label><select data-asg><option value="">— none —</option>${techs().map(u => `<option value="${u.id}" ${u.id === r.assigned_to ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div><div><label>Estimate (Rs)</label><div class="row"><input data-est class="grow" inputmode="decimal" value="${r.estimate || ''}"><button class="btn sm" data-este>Save</button></div></div>
     <div class="full"><label>Add note</label><div class="row"><input data-note class="grow" placeholder="e.g. Customer approved screen change"><button class="btn sm" data-notee>Add</button></div></div>
+    </div>` : ''}
+    ${canWork ? `<div class="f2">${!is('owner', 'manager') ? '<div class="full"><label>Add note</label><div class="row"><input data-note class="grow" placeholder="e.g. Replaced screen, tested touch"><button class="btn sm" data-notee>Add</button></div></div>' : ''}
     <div class="full"><label>Use part from stock</label><div class="row"><select data-part class="grow"><option value="">Select part…</option>${partsList.map(p => `<option value="${p.id}">${esc(pname(p))} (${stockOf(p.id)} in stock)</option>`).join('')}</select><input data-pq style="width:64px" value="1" inputmode="numeric"><input data-pp style="width:100px" placeholder="Charge Rs" inputmode="decimal"><button class="btn sm" data-parte>Add</button></div></div></div>` : ''}
     ${r.parts.length ? `<h3>Parts used</h3><div class="small">${r.parts.map(p => `${num(p.qty)} × ${esc(pname(st.products[p.product_id]))}${num(p.price) ? ' — ' + money(num(p.price) * num(p.qty)) : ''}`).join('<br>')}</div>` : ''}
-    ${!open ? `<h3>Bill</h3><div class="sum"><span>Total bill</span><span>${money(r.charge)}</span><span>Advance + paid</span><span>${money(num(r.advance) + num(r.paid))}</span></div>` : ''}
+    ${r.bills.length ? `<h3>Bills</h3><div class="sum">${r.bills.map(b => `<span>${fmtDate(b.date)}${b.comeback ? ' (comeback)' : ''}</span><span>${money(b.charge)}</span>`).join('')}<span>Advance + paid</span><span>${money(num(r.advance) + num(r.paid))}</span></div>` : ''}
     <h3>History</h3><div class="timeline">${r.log.map(l => `<div><b>${fmtTime(l.at)}</b> · ${esc(l.by || '')} — ${esc(l.text)}</div>`).join('')}</div>
-    <div class="mf"><button class="btn" data-slip>Print job slip</button>${!open ? '<button class="btn" data-bill>Print bill</button>' : ''}${open && canMoney() ? '<button class="btn ok" data-dlv>Deliver &amp; take payment</button>' : ''}</div>`, { wide: true, focus: false });
+    <div class="mf"><button class="btn" data-slip>Print job slip</button>${!open ? '<button class="btn" data-bill>Print bill</button>' : ''}${open && canMoney() ? '<button class="btn ok" data-dlv>Deliver &amp; take payment</button>' : ''}${!open && canMoney() ? '<button class="btn d" data-cb>Phone came back</button>' : ''}</div>`, { wide: true, focus: false });
+  $$('[data-wk]', m).forEach(b => b.onclick = () => {
+    const w = b.dataset.wk;
+    if (w === 'start') return upd({ status: 'in_progress', ...(r.assigned_to ? {} : { assigned_to: S.user.id }) });
+    if (w === 'reopen') return upd({ status: 'in_progress', cantfix: false });
+    const mm = openModal(w === 'done' ? 'Mark complete — ' + r.no : 'Could not fix — ' + r.no, `<form><label>${w === 'done' ? 'What did you do? (optional)' : 'Why can\'t it be fixed?'}</label><input name="note" ${w === 'cant' ? 'required' : ''} placeholder="${w === 'done' ? 'Replaced LCD, tested touch and Face ID' : 'Board dead / part not available'}"><div class="mf"><button class="btn ${w === 'done' ? 'ok' : 'd'}">${w === 'done' ? 'Mark complete' : 'Save'}</button></div></form>`);
+    $('form', mm).onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target); mm.close(); await upd({ status: 'ready', cantfix: w === 'cant', ...(f.note ? { note: (w === 'cant' ? 'Could not fix: ' : 'Work done: ') + f.note } : {}), ...(r.assigned_to ? {} : { assigned_to: S.user.id }) }); toast(w === 'done' ? 'Marked complete' : 'Saved'); };
+  });
+  const cbb = $('[data-cb]', m); if (cbb) cbb.onclick = () => {
+    const mm = openModal('Phone came back — ' + r.no, `<form><p class="small mut">The job reopens and goes back to the technician who fixed it. It is counted as a comeback in reports.</p><label>What's wrong now? *</label><input name="reason" required placeholder="Touch stopped working again / same problem">
+      <label>Send to technician</label><select name="tech">${techs().map(u => `<option value="${u.id}" ${u.id === (r.done_by || r.assigned_to) ? 'selected' : ''}>${esc(u.name)}${u.id === r.done_by ? ' (fixed it last time)' : ''}</option>`).join('')}</select>
+      <label><input type="checkbox" name="free" checked style="width:auto;margin-right:6px">Free — under repair warranty</label><div class="mf"><button class="btn d">Reopen job</button></div></form>`);
+    $('form', mm).onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target); await emit('repair.comeback', { id, reason: f.reason, free: !!f.free, assigned_to: f.tech, date: today() }); mm.close(); m.close(); jobView(id); toast('Job reopened — sent back to ' + (userName(f.tech) || 'technician')); };
+  };
   const upd = async data => { await emit('repair.update', { id, ...data }); m.close(); jobView(id); };
   $$('[data-st]', m).forEach(b => b.onclick = () => upd({ status: b.dataset.st }));
   const asg = $('[data-asg]', m); if (asg) asg.onchange = () => upd({ assigned_to: asg.value });
@@ -766,13 +791,14 @@ function jobView(id) {
   $('[data-slip]', m).onclick = () => printChoice('Job slip', jobSlipHtml(r));
   const bill = $('[data-bill]', m); if (bill) bill.onclick = () => printChoice('Repair bill', repairBillHtml(r));
   const dlv = $('[data-dlv]', m); if (dlv) dlv.onclick = () => {
-    const def = Math.max(num(r.estimate), partsTotal);
-    const mm = openModal('Deliver ' + r.no, `<form><label><input type="checkbox" name="returned" style="width:auto;margin-right:6px">Returned without repair (could not fix)</label><div class="f2">
-      <div><label>Total bill (Rs)</label><input name="charge" inputmode="decimal" value="${def || ''}" required></div><div><label>Advance already taken</label><input disabled value="${money(r.advance)}"></div>
+    const adv = r.bills.length ? 0 : num(r.advance);
+    const def = r.bills.length ? (r.warrantyFree ? 0 : num(r.estimate)) : Math.max(num(r.estimate), partsTotal);
+    const mm = openModal('Deliver ' + r.no, `<form><label><input type="checkbox" name="returned" ${r.cantFix ? 'checked' : ''} style="width:auto;margin-right:6px">Returned without repair (could not fix)</label>${r.bills.length ? `<p class="small mut">This is a comeback${r.warrantyFree ? ' under warranty — bill is 0 unless you charge extra' : ''}. Earlier bill: ${money(r.charge)}.</p>` : ''}<div class="f2">
+      <div><label>${r.bills.length ? 'Extra charge now (Rs)' : 'Total bill (Rs)'}</label><input name="charge" inputmode="decimal" value="${def}" required></div><div><label>Advance already taken</label><input disabled value="${money(adv)}"></div>
       <div><label>Paid now (Rs)</label><input name="paid" inputmode="decimal" placeholder="balance"></div><div><label>Paid by</label>${methodSelect()}</div></div>
       <div class="small mut" id="dbal" style="margin-top:8px"></div><div class="err"></div><div class="mf"><button class="btn ok">Deliver</button></div></form>`);
     const fm = $('form', mm);
-    const calc = () => { const f = formData(fm); const ch = f.returned ? num(f.charge) : num(f.charge); const paid = f.paid === '' ? Math.max(ch - num(r.advance), 0) : num(f.paid); const bal = ch - num(r.advance) - paid; $('#dbal', mm).innerHTML = bal > 0 ? `Balance <b class="neg">${money(bal)}</b> ${r.party_id ? 'goes to ledger' : '— needs a ledger customer'}` : bal < 0 ? `Return <b>${money(-bal)}</b> of advance to customer` : 'Fully paid'; return { f, ch, paid, bal }; };
+    const calc = () => { const f = formData(fm); const ch = f.returned ? num(f.charge) : num(f.charge); const paid = f.paid === '' ? Math.max(ch - adv, 0) : num(f.paid); const bal = ch - adv - paid; $('#dbal', mm).innerHTML = bal > 0 ? `Balance <b class="neg">${money(bal)}</b> ${r.party_id ? 'goes to ledger' : '— needs a ledger customer'}` : bal < 0 ? `Return <b>${money(-bal)}</b> of advance to customer` : 'Fully paid'; return { f, ch, paid, bal }; };
     fm.oninput = calc; calc();
     fm.onsubmit = async ev => {
       ev.preventDefault(); const { f, ch, paid, bal } = calc();
@@ -903,7 +929,8 @@ ACT.opening = () => {
 function reportData(from, to) {
   const st = S.st, inR = d => d >= from && d <= to;
   const sales = Object.values(st.sales).filter(s => !s.void && inR(s.date));
-  const reps = Object.values(st.repairs).filter(r => r.status === 'delivered' && inR(r.deliveredOn || ''));
+  const allReps = Object.values(st.repairs);
+  const reps = allReps.filter(r => (r.bills || []).some(b => inR(b.date)));
   const purs = Object.values(st.purchases).filter(p => !p.void && inR(p.date));
   const exps = Object.values(st.expenses).filter(x => !x.void && inR(x.date));
   const rets = Object.values(st.returns).filter(r => inR(r.date));
@@ -921,7 +948,12 @@ function reportData(from, to) {
       if (it.t === 'unit') { if (it.condition === 'used') R.usedPh++; else R.newPh++; } else R.accRev += rv;
     }
   }
-  for (const r of reps) { R.repRev += num(r.charge); R.repParts += r.parts.reduce((a, p) => a + p.cost, 0); }
+  R.repCount = 0; R.tech = {};
+  const T = id => (R.tech[id || '-'] = R.tech[id || '-'] || { done: 0, back: 0, rev: 0 });
+  for (const r of allReps) {
+    (r.bills || []).forEach((b, i) => { if (!inR(b.date)) return; R.repRev += b.charge; T(b.tech).rev += b.charge; if (i === 0) { R.repCount++; T(b.tech).done++; R.repParts += r.parts.reduce((a, p) => a + p.cost, 0); } });
+    for (const c of r.comebackLog || []) if (inR(c.date)) T(c.tech).back++;
+  }
   for (const p of purs) { if (p.mode === 'used') { R.purUsed += p.total; R.usedCount += p.items.reduce((a, b) => a + b.count, 0); } else R.purSup += p.total; }
   for (const x of exps) { R.exp += num(x.amount); R.expCat[x.cat] = (R.expCat[x.cat] || 0) + num(x.amount); }
   for (const c of st.cash) if (inR(c.date) && c.kind !== 'transfer') { if (c.amt > 0) R.cin += c.amt; else R.cout -= c.amt; }
@@ -947,6 +979,7 @@ function reportBody(from, to, forPrint) {
     <div class="tile"><div class="k">Money in / out</div><div class="v">${money(R.cin - R.cout)}</div><div class="s">in ${money(R.cin)} · out ${money(R.cout)}</div></div></div>
   <h3>Sold items</h3><div class="tw"><table class="t"><tr><th>Item</th><th class="n">Qty</th><th class="n">Sales</th>${pf ? '<th class="n">Profit</th>' : ''}</tr>${models.length ? models.map(([pid, k]) => `<tr><td>${esc(pname(st.products[pid]))}</td><td class="n">${k.qty}</td><td class="n">${money(k.rev)}</td>${pf ? `<td class="n">${money(k.rev - k.cost)}</td>` : ''}</tr>`).join('') : '<tr><td colspan="4" class="empty">No sales</td></tr>'}</table></div>
   ${R.exp ? `<h3>Expenses by category</h3><div class="tw"><table class="t">${Object.entries(R.expCat).map(([c, v]) => `<tr><td>${esc(c)}</td><td class="n">${money(v)}</td></tr>`).join('')}</table></div>` : ''}
+  ${Object.keys(R.tech).length ? `<h3>Repairs by technician</h3><div class="tw"><table class="t"><tr><th>Technician</th><th class="n">Jobs done</th><th class="n">Came back</th><th class="n">Comeback %</th><th class="n">Repair income</th></tr>${Object.entries(R.tech).map(([id, k]) => `<tr><td>${esc(id === '-' ? 'Not assigned' : userName(id) || 'Former staff')}</td><td class="n">${k.done}</td><td class="n ${k.back ? 'neg' : ''}">${k.back}</td><td class="n">${k.done ? Math.round(k.back / k.done * 100) + '%' : '—'}</td><td class="n">${money(k.rev)}</td></tr>`).join('')}</table></div>` : ''}
   <h3>Sales by staff</h3><div class="tw"><table class="t"><tr><th>Staff</th><th class="n">Invoices</th><th class="n">Sales</th></tr>${Object.entries(R.byUser).map(([u, k]) => `<tr><td>${esc(u)}</td><td class="n">${k.n}</td><td class="n">${money(k.amt)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">—</td></tr>'}</table></div>
   ${pf && R.discount ? `<div class="small mut">Discounts given: ${money(R.discount)}</div>` : ''}`;
 }
@@ -972,7 +1005,7 @@ function vSettings() {
     <div class="full"><label>Address</label><input name="address" value="${esc(s.address)}"></div>
     <div><label>Default warranty</label><input name="warranty" value="${esc(s.warranty)}"></div><div><label>Default print</label><select name="printMode"><option value="a4" ${s.printMode !== 'thermal' ? 'selected' : ''}>A4 / PDF</option><option value="thermal" ${s.printMode === 'thermal' ? 'selected' : ''}>Thermal 80mm</option></select></div>
     <div class="full"><label>Terms at bottom of invoice</label><textarea name="terms">${esc(s.terms)}</textarea></div></div><div class="mf"><button class="btn p">Save shop details</button></div></form></div>
-  <div class="card"><div class="row between"><h3 style="margin:0">Staff logins</h3><button class="btn p" data-act="userNew">+ Add staff</button></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Staff logins</h3><div class="row"><button class="btn" data-act="demoStaff">Add ready-made staff logins</button><button class="btn p" data-act="userNew">+ Add staff</button></div></div>
     <p class="small mut">Owner: everything · Manager: sell, buy, stock, repairs, ledger, expenses (no profit figures) · Accounts: ledger, payments, expenses, reports · Repairer: repair jobs only</p>
     <div class="list">${S.users.map(u => `<div class="li" data-act="userEdit" data-id="${u.id}"><div><div class="t">${esc(u.name)} ${u.active ? '' : '<span class="tag red">Disabled</span>'}</div><div class="m">${esc(u.username)}</div></div><div class="r"><span class="tag blue">${ROLE_LABEL[u.role]}</span></div></div>`).join('')}</div></div>` : ''}
   <div class="card"><h3 style="margin-top:0">Sync</h3><div class="small">${S.online ? 'Online' : 'Offline'} · ${S.outbox.length} entries waiting · ${S.events.length} records on this device${S.lastSync ? ' · last sync ' + fmtTime(S.lastSync) : ''}</div>
@@ -990,6 +1023,12 @@ ACT.myPin = () => {
   $('form', m).onsubmit = async ev => { ev.preventDefault(); try { await api('POST', '/api/me/pin', formData(ev.target)); m.close(); toast('PIN changed'); } catch (e) { $('.err', m).textContent = e.message; } };
 };
 ACT.userNew = () => userModal(null);
+ACT.demoStaff = async () => {
+  try {
+    const r = await api('POST', '/api/users/demo'); S.users = r.users; await idb.set('users', S.users); render();
+    openModal('Staff logins', r.added.length ? `<p class="small">These logins were added. Share them with your staff and ask them to change their PIN in Settings.</p><div class="tw"><table class="t"><tr><th>Username</th><th>PIN</th><th>Role</th></tr>${r.added.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.pin)}</td><td>${ROLE_LABEL[u.role]}</td></tr>`).join('')}</table></div>` : '<p>All the ready-made logins (manager, accounts, repair1, repair2) already exist.</p>', { focus: false });
+  } catch (e) { toast(navigator.onLine ? e.message : 'Staff changes need internet.', true); }
+};
 ACT.userEdit = d => userModal(S.users.find(u => u.id === d.id));
 function userModal(u) {
   const m = openModal(u ? 'Edit ' + u.name : 'Add staff', `<form><div class="f2">
@@ -1012,6 +1051,8 @@ function userModal(u) {
 // ================= sample data (for showing the app) =================
 ACT.seed = async () => {
   if (!(await confirmBox('This adds sample spare parts, dealers, wholesale invoices, repairs and returns so you can try the app. Only use this on a demo/test setup — sample records stay in the database. Continue?', 'Load sample data'))) return;
+  try { const ru = await api('POST', '/api/users/demo'); S.users = ru.users; await idb.set('users', S.users); } catch { }
+  const rep1 = (S.users.find(u => u.username === 'repair1') || S.user).id;
   const t = today(), d1 = addDays(t, -3), d2 = addDays(t, -1);
   const im = () => '35' + String(Math.floor(Math.random() * 1e13)).padStart(13, '0');
   const P = (kind, cat, brand, model, variant, sku, compat, cost, price, wprice, qty, min = 0) => ({ id: uid(), kind, cat, brand, model, variant, sku, compat, price, wprice, min, _cost: cost, _qty: qty });
@@ -1050,9 +1091,9 @@ ACT.seed = async () => {
   ev.push(['sale.add', { id: uid(), no: 'INV-0002', date: t, party_id: bism.id, walkin: null, level: 'wholesale', items: [{ t: 'qty', product_id: lcdRN12.id, qty: 3, price: 6300 }, { t: 'qty', product_id: glass.id, qty: 50, price: 80 }], discount: 0, tradein: null, paid: 22900, method: 'cash', warranty: 'LCD: check before fitting.', note: '' }]);
   ev.push(['sale.add', { id: uid(), no: 'INV-0003', date: t, party_id: null, walkin: { name: 'Hamza', phone: '03331234567', cnic: '' }, level: 'retail', items: [{ t: 'unit', imei: aI[0], price: 51500 }, { t: 'qty', product_id: glass.id, qty: 1, price: 250 }, { t: 'qty', product_id: chg.id, qty: 1, price: 1200 }], discount: 450, tradein: null, paid: 52500, method: 'cash', warranty: '1 year official Samsung warranty', note: '' }]);
   const j1 = uid(), j2 = uid();
-  ev.push(['repair.add', { id: j1, no: 'JOB-0001', date: d2, name: 'Kamran', phone: '03451234567', party_id: null, device: 'iPhone 11', imei: '', issue: 'Screen broken, touch not working', received: 'Phone only', lock: '', estimate: 7500, due: t, advance: 2000, method: 'cash', assigned_to: S.user.id }]);
+  ev.push(['repair.add', { id: j1, no: 'JOB-0001', date: d2, name: 'Kamran', phone: '03451234567', party_id: null, device: 'iPhone 11', imei: '', issue: 'Screen broken, touch not working', received: 'Phone only', lock: '', estimate: 7500, due: t, advance: 2000, method: 'cash', assigned_to: rep1 }]);
   ev.push(['repair.update', { id: j1, status: 'ready', parts: [{ product_id: lcdIp11.id, qty: 1, price: 6000 }] }]);
-  ev.push(['repair.add', { id: j2, no: 'JOB-0002', date: t, name: 'Ayesha', phone: '03007654321', party_id: null, device: 'Vivo Y20', imei: '', issue: 'Battery drains fast', received: 'Phone + cover', lock: '', estimate: 2200, due: t, advance: 0, method: 'cash', assigned_to: S.user.id }]);
+  ev.push(['repair.add', { id: j2, no: 'JOB-0002', date: t, name: 'Ayesha', phone: '03007654321', party_id: null, device: 'Vivo Y20', imei: '', issue: 'Battery drains fast', received: 'Phone + cover', lock: '', estimate: 2200, due: t, advance: 0, method: 'cash', assigned_to: rep1 }]);
   ev.push(['repair.update', { id: j2, status: 'ready', parts: [{ product_id: batY20.id, qty: 1, price: 1800 }] }]);
   ev.push(['repair.deliver', { id: j2, date: t, charge: 2200, paid: 2200, method: 'cash', returned: false }]);
   ev.push(['sale.return', { id: uid(), no: 'SR-0001', date: t, party_id: star.id, walkin: null, sale_no: 'INV-0001', items: [{ t: 'qty', product_id: lcdA15.id, qty: 1, price: 5200, cond: 'faulty' }], refund: 0, method: 'cash', note: 'Dead on arrival — no display' }]);
