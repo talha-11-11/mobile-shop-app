@@ -43,7 +43,9 @@ const S = {
 };
 // Shop name shown everywhere; the owner can edit it in Settings.
 const shopName = () => (S.st && S.st.settings.shop) || S.cfgShop || 'PokitBio Mobile Shop Management';
-S.cfgShop = localStorage.getItem('mb_shop') || '';
+// Name from the server's SHOP_NAME. The old 'mb_shop' browser cache is dropped so a previous shop's name never shows again.
+try { localStorage.removeItem('mb_shop'); } catch { }
+S.cfgShop = '';
 const role = () => S.user ? S.user.role : '';
 const is = (...r) => r.includes(role());
 const canProfit = () => is('owner', 'accounts');
@@ -365,8 +367,7 @@ function reduce(evs) {
 
 function rebuild(fromSync) {
   S.st = reduce(S.events.concat(S.outbox));
-  if (S.st.settings.shop && S.st.settings.shop !== S.cfgShop) { S.cfgShop = S.st.settings.shop; localStorage.setItem('mb_shop', S.cfgShop); }
-  document.title = S.cfgShop ? S.cfgShop + ' · PokitBio' : 'PokitBio Mobile Shop Management';
+  document.title = 'PokitBio Mobile Shop Management';
   if (typeof render === 'function') {
     const a = document.activeElement;
     const typing = fromSync && a && $('#main') && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);

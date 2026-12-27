@@ -53,13 +53,12 @@ ACT.ui = d => { S.ui[d.k] = d.v; render(); };
 
 function renderLogin(app) {
   app.innerHTML = `<div class="login"><form class="box" id="loginf">
-    <img src="/icon.svg" class="logo" alt=""><h1>PokitBio Mobile Shop Management</h1><p class="mut small" style="margin-top:2px"><span id="lshop">${esc(S.cfgShop || '')}</span>${S.cfgShop ? ' · ' : ''}Staff login</p>
+    <img src="/icon.svg" class="logo" alt=""><h1>PokitBio Mobile Shop Management</h1><p class="mut small" style="margin-top:2px">Staff login</p>
     <label>Username</label><input name="username" autocomplete="username" autocapitalize="none" required>
     <label>PIN</label><input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
     <div class="err" id="lerr"></div>
     <button class="btn p" style="width:100%;margin-top:14px">Log in</button>${installBtn(true)}
     <div class="credit">PokitBio Mobile Shop Management · Developed by PokitBio</div></form></div>`;
-  fetch("/api/config").then(r => r.json()).then(c => { if (c.shop && !S.cfgShop) { S.cfgShop = c.shop; localStorage.setItem("mb_shop", c.shop); const h = $("#lshop"); if (h) h.textContent = c.shop + " · "; } }).catch(() => { });
   $('#loginf').onsubmit = async ev => {
     ev.preventDefault(); const f = formData(ev.target);
     try {
@@ -1083,7 +1082,7 @@ ACT.installIOS = () => openModal('Install on iPhone', `<ol class="small" style="
   try { await idb.open(); S.events = (await idb.get('events')) || []; S.seq = (await idb.get('seq')) || 0; S.outbox = (await idb.get('outbox')) || []; S.users = (await idb.get('users')) || []; } catch (e) { console.warn('Local storage unavailable', e); }
   if (S.user && S.user.role === 'repairer') S.view = 'repairs';
   rebuild();
-  fetch('/api/config').then(r => r.json()).then(c => { if (c.shop && !S.cfgShop) { S.cfgShop = c.shop; localStorage.setItem('mb_shop', c.shop); render(); } }).catch(() => { });
+  fetch('/api/config').then(r => r.json()).then(c => { const s = c.shop || ''; if (s !== S.cfgShop) { S.cfgShop = s; if (S.token) render(); } }).catch(() => { });
   if (S.token) sync(true);
   setInterval(() => sync(), 20000);
   window.addEventListener('online', () => { S.online = true; sync(); });
