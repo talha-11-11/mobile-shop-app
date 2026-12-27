@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Ateeq G Mobiles",
-  "short_name": "Ateeq G",
-  "description": "Ateeq G Mobiles — stock, sales, repairs, khata and accounts",
+  "name": "PokitBio Mobile Shop Management",
+  "short_name": "PokitBio Shop",
+  "description": "PokitBio mobile shop management: repairs, spare parts wholesale, phones, ledger and accounts",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

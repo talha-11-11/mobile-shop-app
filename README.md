@@ -1,40 +1,58 @@
-# Ateeq G Mobiles — Shop Management App
+# PokitBio Mobile Shop Management
 Developed by PokitBio
 
-Suggested GitHub repo name: `mobile-shop-app` (the repo name is not shown anywhere in the app).
+For mobile shops that **repair phones** and **sell spare parts wholesale and retail**, along with new and used phones and accessories. Works on phones and laptops, can be installed from Chrome, and works offline (it syncs when the internet comes back).
 
-Mobile shop app: new & used phone stock by IMEI, accessories & repair parts, buying from suppliers and second-hand phones from customers (with CNIC + seller declaration), sales invoices with old-phone exchange, repair jobs, customer/supplier ledgers, cash/bank/JazzCash/Easypaisa accounts, expenses, reports, and A4/PDF or thermal printing. Works offline and syncs automatically.
+GitHub repo: `talha-11-11/mobile-shop-app`
+
+## What it does
+- **Spare parts catalog:** categories (LCD/screen, battery, charging port, back glass, camera, speaker, IC, tools…), part code/SKU, the models each part fits, a **retail and a wholesale price**, and low-stock alerts. Search by part name, code or phone model.
+- **Wholesale selling:** mark a customer as *Wholesale (dealer / technician / shop)* and their invoices automatically use wholesale prices. You can switch between retail and wholesale prices on any sale. Dealers can buy on credit, which goes to their ledger.
+- **Price list PDF:** a wholesale or retail price list by category to send to dealers, or copied as text for WhatsApp.
+- **Returns and faulty parts:**
+  - Customer returns (load from the invoice): good items go back to stock, faulty ones go to *Faulty stock*. The value is refunded or credited to the ledger.
+  - Return to supplier: send faulty (or good) parts back. The supplier's ledger is adjusted, or record a refund received.
+  - Faulty stock: move good → faulty, mark faulty as checked OK, or scrap.
+- **Repairs:** job slip, advance, technician, status, parts used from stock, delivery bill.
+- **Phones:** new and used by IMEI, IMEI history, buying used phones with CNIC and seller declaration, exchange (trade-in) on a sale.
+- **Ledger** for customers and suppliers, **Accounts** (cash, bank, JazzCash, Easypaisa, expenses, day book), **Reports** (wholesale vs retail sales, returns, faulty stock value, profit).
+- **Invoices as PDF:** A4 or 80mm thermal, plus WhatsApp invoice text.
 
 ## Staff roles
 | Role | Can do |
 |---|---|
 | Owner | Everything, staff logins, shop details, cancel invoices, see profit |
-| Manager | Sell, buy (new + used), stock, repairs, ledgers, payments, expenses — no profit figures |
-| Accounts | Ledgers, payments, expenses, transfers, deliver repairs, reports with profit, view invoices |
-| Repairer | Repair jobs only (create, status, parts used, notes) + view stock |
+| Manager | Sell, buy, stock, returns, repairs, ledger, payments, expenses — no profit figures |
+| Accounts | Ledger, payments, expenses, transfers, deliver repairs, reports with profit |
+| Repairer | Repair jobs only, plus a view of stock |
 
-Permissions are checked on the server, not just hidden in the app.
+Permissions are checked on the server.
 
-## Deploy (same as Pak Pure Pani / TradeBook)
-1. **Neon** → New Project `mobile-shop-app` → Connect → turn on pooling → copy the connection string.
-2. **GitHub** → new repo named `mobile-shop-app` → *Add file → Upload files* → drag in **everything inside** this folder (`package.json`, `server.js`, `README.md`, `public/`) → Commit.
-3. **Render** → New → **Web Service** → pick the repo.
-   - Runtime: Node · Build: `npm install` · Start: `npm start`
-   - Environment variables:
-     - `DATABASE_URL` = Neon connection string (paste as-is)
-     - `SECRET` = any long random text
-     - `OWNER_PIN` = first owner PIN (optional, default `1234`)
-     - `SUPPORT_PIN` = optional — creates a `pokitbio` owner login for support
-4. Deploy. Log should end with `Ateeq G Mobiles running … using postgres`. Tables are created automatically.
-5. Log in as **owner / 1234** (or your OWNER_PIN) → Settings → change PIN, check shop name/address/phone, add staff.
-6. **Install on phones & laptops** (works on any screen size):
-   - Android: open the link in Chrome → tap the yellow **📲 Install app** button (or Chrome menu ⋮ → *Install app*).
-   - iPhone: open in Safari → Share → *Add to Home Screen*.
-   - Laptop: Chrome → install icon at the right of the address bar (or the Install button in the app).
-   Installed, it opens full-screen from its own icon and works offline.
+## Hosting — PokitBio laptop (Cloudflare Tunnel)
+This app runs on the PokitBio laptop and is served through the Cloudflare Tunnel, not Render.
+- **App folder:** `C:\PokitBio\apps\mobile-shop-app` (a clone of this repo)
+- **Settings** go in `C:\PokitBio\kit\env\mobile-shop-app.json`:
+  - `DATABASE_URL` = the Neon connection string
+  - `SECRET` = any long random text
+  - `PORT` = the port the tunnel route points to
+  - `SHOP_NAME` = the client's shop name, e.g. `Al Madina Mobile & Parts` (printed on invoices; the owner can change it in Settings)
+  - `OWNER_PIN` = optional first owner PIN (default `1234`)
+- **Start command:** `node server.js` (or `npm start`)
+
+**To update after a push to GitHub:**
+```
+cd C:\PokitBio\apps\mobile-shop-app
+git pull
+npm install
+pm2 restart mobile-shop-app
+```
+The database tables are created and updated automatically; existing data is kept.
+
+The first login on a new database is **owner / 1234**. Change it in Settings, then add staff.
+
+To install the app: Android Chrome → **📲 Install app** · iPhone Safari → Share → Add to Home Screen · Laptop → install icon in the Chrome address bar.
 
 ## Notes
-- The database starts **empty**. For a demo, the owner sees a *Load sample data* link on Home (only while the database is empty). Don't use it on the live shop database.
-- Records are never deleted; cancelling an invoice/purchase/expense reverses it and keeps it in history.
-- Render free plan sleeps after ~15 min idle (first open takes ~30–60 s). Offline work on phones is not affected.
-- Printing: tap Print → choose **Save as PDF** for a PDF, or your printer. Thermal 80mm also supported.
+- The database starts **empty**. For a demo, the owner sees a *Load sample data* link on Home while the database is empty. Don't use it on a real shop's database.
+- Records are never deleted; cancelling reverses an entry and keeps it in history.
+- The laptop must stay on and connected for the app to be reachable; phones keep working offline and sync when it's back.

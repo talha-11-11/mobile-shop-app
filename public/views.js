@@ -1,4 +1,4 @@
-// Ateeq G Mobiles — screens. Developed by PokitBio.
+// PokitBio Mobile Shop Management — screens. Developed by PokitBio.
 'use strict';
 const VIEWS = [
   { id: 'home', label: 'Home', roles: ['owner', 'manager', 'accounts'] },
@@ -14,6 +14,9 @@ const VIEWS = [
 ];
 const myViews = () => VIEWS.filter(v => v.roles.includes(role()));
 const ACT = {};
+// search a product by name, code/SKU, compatible models or category
+const pmatch = (p, q) => !q || (pname(p) + ' ' + (p.sku || '') + ' ' + (p.compat || '') + ' ' + (p.cat || '')).toLowerCase().includes(q);
+const levelTag = p => p && p.level === 'wholesale' ? ' <span class="tag gold">Wholesale</span>' : '';
 
 // ================= shell =================
 function render() {
@@ -50,13 +53,13 @@ ACT.ui = d => { S.ui[d.k] = d.v; render(); };
 
 function renderLogin(app) {
   app.innerHTML = `<div class="login"><form class="box" id="loginf">
-    <img src="/icon.svg" class="logo" alt=""><h1 id="lshop">${esc(S.cfgShop || 'Ateeq G Mobiles')}</h1><p class="mut small" style="margin-top:2px">Staff login</p>
+    <img src="/icon.svg" class="logo" alt=""><h1>PokitBio Mobile Shop Management</h1><p class="mut small" style="margin-top:2px"><span id="lshop">${esc(S.cfgShop || '')}</span>${S.cfgShop ? ' · ' : ''}Staff login</p>
     <label>Username</label><input name="username" autocomplete="username" autocapitalize="none" required>
     <label>PIN</label><input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
     <div class="err" id="lerr"></div>
     <button class="btn p" style="width:100%;margin-top:14px">Log in</button>${installBtn(true)}
-    <div class="credit">Developed by PokitBio</div></form></div>`;
-  fetch("/api/config").then(r => r.json()).then(c => { if (c.shop && !S.cfgShop) { S.cfgShop = c.shop; localStorage.setItem("mb_shop", c.shop); const h = $("#lshop"); if (h) h.textContent = c.shop; } }).catch(() => { });
+    <div class="credit">PokitBio Mobile Shop Management · Developed by PokitBio</div></form></div>`;
+  fetch("/api/config").then(r => r.json()).then(c => { if (c.shop && !S.cfgShop) { S.cfgShop = c.shop; localStorage.setItem("mb_shop", c.shop); const h = $("#lshop"); if (h) h.textContent = c.shop + " · "; } }).catch(() => { });
   $('#loginf').onsubmit = async ev => {
     ev.preventDefault(); const f = formData(ev.target);
     try {
@@ -75,6 +78,7 @@ async function logout(msg) {
 ACT.logout = () => logout();
 
 // ================= HOME =================
+function faultyCount() { let n = Object.values(S.st.defect).reduce((a, b) => a + Math.max(b, 0), 0); for (const u of Object.values(S.st.units)) if (u.status === 'faulty') n++; return n; }
 function vHome() {
   const st = S.st, t = today();
   const sales = Object.values(st.sales).filter(s => !s.void);
@@ -96,12 +100,12 @@ function vHome() {
     <div class="tile"><div class="k">Cash + bank</div><div class="v">${money(cashTotal)}</div><div class="s">Cash ${money(st.cashBal.cash)}</div></div>
     <div class="tile"><div class="k">Phones in stock</div><div class="v">${pn + pu}</div><div class="s">${pn} new · ${pu} used</div></div>
     <div class="tile"><div class="k">Active repairs</div><div class="v">${active.length}</div><div class="s">${active.filter(r => r.status === 'ready').length} ready to deliver</div></div>
-    <div class="tile"><div class="k">To receive</div><div class="v pos">${money(recv)}</div><div class="s">customers' udhaar</div></div>
+    <div class="tile"><div class="k">To receive</div><div class="v pos">${money(recv)}</div><div class="s">customers' credit</div></div>
     <div class="tile"><div class="k">To pay</div><div class="v neg">${money(pay)}</div><div class="s">suppliers</div></div>
-    <div class="tile"><div class="k">Low stock</div><div class="v ${low.length ? 'neg' : ''}">${low.length}</div><div class="s">items at minimum</div></div>
+    <div class="tile"><div class="k">Low stock</div><div class="v ${low.length ? 'neg' : ''}">${low.length}</div><div class="s">items at minimum · ${faultyCount()} faulty pcs</div></div>
   </div>
   <div class="row" style="margin-bottom:12px">
-    ${canSell() ? `<button class="btn p" data-go="sell">New sale</button><button class="btn g" data-act="buyUsed">Buy used phone</button><button class="btn" data-act="buyStock">Add new stock</button>` : ''}
+    ${canSell() ? `<button class="btn p" data-go="sell">New sale</button><button class="btn g" data-act="buyStock">Add stock / parts</button><button class="btn" data-act="buyUsed">Buy used phone</button><button class="btn" data-act="custReturn">Customer return</button>` : ''}
     <button class="btn" data-act="newJob" ${is('accounts') ? 'disabled' : ''}>New repair job</button>
     ${canMoney() ? `<button class="btn" data-act="payment" data-dir="in">Receive payment</button>` : ''}
   </div>
@@ -110,7 +114,8 @@ function vHome() {
 }
 
 // ================= SELL (POS) =================
-function newCart() { return { items: [], mode: 'walkin', party_id: '', wname: '', wphone: '', wcnic: '', disc: '', paid: '', paidSet: false, method: 'cash', ti: false, ti_pid: '', ti_imei: '', ti_imei2: '', ti_color: '', ti_notes: '', ti_value: '', ti_price: '', warranty: S.st.settings.warranty || '', note: '', date: today() }; }
+function newCart() { return { items: [], mode: 'walkin', party_id: '', wname: '', wphone: '', wcnic: '', disc: '', paid: '', paidSet: false, method: 'cash', ti: false, ti_pid: '', ti_imei: '', ti_imei2: '', ti_color: '', ti_notes: '', ti_value: '', ti_price: '', warranty: S.st.settings.warranty || '', note: '', date: today(), level: 'retail' }; }
+function repriceCart() { for (const it of S.cart.items) if (it.t === 'qty') it.price = priceFor(S.st.products[it.product_id], S.cart.level) || it.price; }
 function calcCart(c) {
   let sub = 0; for (const it of c.items) sub += it.t === 'unit' ? num(it.price) : num(it.price) * num(it.qty);
   const total = sub - num(c.disc); const tiv = c.ti ? num(c.ti_value) : 0;
@@ -126,13 +131,13 @@ function vSell() {
     if (it.t === 'unit') { const u = st.units[it.imei]; const p = u && st.products[u.product_id];
       return `<div class="cartline"><div><div class="t">${esc(pname(p))} <span class="tag ${u && u.condition === 'used' ? 'used' : 'new'}">${u && u.condition === 'used' ? 'Used' : 'New'}</span></div><div class="small mut">IMEI ${esc(it.imei)}${u && u.color ? ' · ' + esc(u.color) : ''}${canProfit() && u ? ' · cost ' + money(u.cost) : ''}</div></div><div class="small mut" style="text-align:center">1</div><input inputmode="decimal" data-ci="${i}" data-cf="price" value="${esc(it.price)}"><button class="x" data-act="cartDel" data-i="${i}">×</button></div>`; }
     const p = st.products[it.product_id];
-    return `<div class="cartline"><div><div class="t">${esc(pname(p))}</div><div class="small mut">${KIND_LABEL[p.kind]} · ${stockOf(p.id)} in stock</div></div><input inputmode="numeric" data-ci="${i}" data-cf="qty" value="${esc(it.qty)}"><input inputmode="decimal" data-ci="${i}" data-cf="price" value="${esc(it.price)}"><button class="x" data-act="cartDel" data-i="${i}">×</button></div>`;
+    return `<div class="cartline"><div><div class="t">${esc(pname(p))}</div><div class="small mut">${esc(p.cat || KIND_LABEL[p.kind])}${p.sku ? ' · ' + esc(p.sku) : ''} · ${stockOf(p.id)} in stock</div></div><input inputmode="numeric" data-ci="${i}" data-cf="qty" value="${esc(it.qty)}"><input inputmode="decimal" data-ci="${i}" data-cf="price" value="${esc(it.price)}"><button class="x" data-act="cartDel" data-i="${i}">×</button></div>`;
   }).join('');
   setTimeout(() => { const q = $('#sellq'); if (q && window.innerWidth > 700 && !$('#modals').children.length) q.focus(); }, 0);
   return `<div class="row between"><h2>New sale</h2><div class="row"><span class="small mut">Invoice ${nextNo('INV')}</span><button class="btn sm" data-act="cartReset">Clear</button></div></div>
   <div class="pos-grid"><div>
-    <div class="card"><label style="margin-top:0">Scan or type IMEI, model or accessory</label>
-      <input id="sellq" autocomplete="off" placeholder="e.g. 3567… or A15 or charger">
+    <div class="card"><div class="row between"><label style="margin:0">Scan IMEI, or search part / model / code</label><div class="chips" style="margin:0"><span class="chip ${c.level !== 'wholesale' ? 'on' : ''}" data-act="cartLevel" data-v="retail">Retail price</span><span class="chip ${c.level === 'wholesale' ? 'on' : ''}" data-act="cartLevel" data-v="wholesale">Wholesale price</span></div></div>
+      <input id="sellq" autocomplete="off" placeholder="e.g. 3567… or A15 LCD or Y20 battery" style="margin-top:8px">
       <div id="sugg"></div>
       <h3>Items</h3>${lines || '<div class="empty">No items yet — scan an IMEI or search above.</div>'}
       ${c.items.length ? '<div class="small mut" style="margin-top:6px">Qty · Price (each)</div>' : ''}
@@ -151,7 +156,7 @@ function vSell() {
   </div><div>
     <div class="card"><div class="chips"><span class="chip ${c.mode === 'walkin' ? 'on' : ''}" data-act="cartMode" data-v="walkin">Walk-in customer</span><span class="chip ${c.mode === 'party' ? 'on' : ''}" data-act="cartMode" data-v="party">Ledger customer</span></div>
       ${c.mode === 'walkin' ? `<div class="f2"><div><label>Name</label><input data-c="wname" value="${esc(c.wname)}"></div><div><label>Phone</label><input data-c="wphone" value="${esc(c.wphone)}" inputmode="tel"></div><div class="full"><label>CNIC (optional)</label><input data-c="wcnic" value="${esc(c.wcnic)}"></div></div>`
-      : `<div class="row"><select class="grow" data-c="party_id"><option value="">Select customer…</option>${custs.map(p => `<option value="${p.id}" ${p.id === c.party_id ? 'selected' : ''}>${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select><button class="btn sm" data-act="cartNewCust">+ New</button></div>
+      : `<div class="row"><select class="grow" data-c="party_id"><option value="">Select customer…</option>${custs.map(p => `<option value="${p.id}" ${p.id === c.party_id ? 'selected' : ''}>${esc(p.name)}${p.level === 'wholesale' ? ' (wholesale)' : ''} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select><button class="btn sm" data-act="cartNewCust">+ New</button></div>
         ${c.party_id ? `<div class="small mut" style="margin-top:6px">Current ledger: ${balText(st.bal[c.party_id] || 0)}</div>` : ''}`}
       <div class="f2"><div><label>Discount (Rs)</label><input data-c="disc" value="${esc(c.disc)}" inputmode="decimal"></div><div><label>Date</label><input type="date" data-c="date" value="${esc(c.date)}"></div>
       <div><label>Paid now (Rs)</label><input data-c="paid" id="paidin" value="${esc(c.paidSet ? c.paid : '')}" placeholder="full" inputmode="decimal"></div><div><label>Paid by</label><select data-c="method">${Object.entries(METHODS).map(([k, v]) => `<option value="${k}" ${k === c.method ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -165,8 +170,8 @@ function cartSum() {
   const k = calcCart(S.cart);
   return `<div class="sum"><span>Subtotal</span><span>${money(k.sub)}</span>${num(S.cart.disc) ? `<span>Discount</span><span>− ${money(S.cart.disc)}</span>` : ''}<span class="b">Total</span><span class="b">${money(k.total)}</span>
   ${k.tiv ? `<span>Old phone exchange</span><span>− ${money(k.tiv)}</span>` : ''}<span>Paid now</span><span>${money(k.paid)}</span>
-  <span class="b">${k.bal > 0 ? 'Udhaar (balance)' : k.bal < 0 ? (S.cart.mode === 'party' ? 'Advance to ledger' : 'Return to customer') : 'Balance'}</span><span class="b ${k.bal > 0 ? 'neg' : ''}">${money(Math.abs(k.bal))}</span></div>
-  ${k.bal > 0 && S.cart.mode === 'walkin' ? '<div class="err">Udhaar needs a Ledger customer. Select "Ledger customer" or take full payment.</div>' : ''}`;
+  <span class="b">${k.bal > 0 ? 'Credit (balance)' : k.bal < 0 ? (S.cart.mode === 'party' ? 'Advance to ledger' : 'Return to customer') : 'Balance'}</span><span class="b ${k.bal > 0 ? 'neg' : ''}">${money(Math.abs(k.bal))}</span></div>
+  ${k.bal > 0 && S.cart.mode === 'walkin' ? '<div class="err">Credit needs a Ledger customer. Select "Ledger customer" or take full payment.</div>' : ''}`;
 }
 function balText(b) { return b > 0 ? `<b class="pos">${money(b)}</b> to receive` : b < 0 ? `<b class="neg">${money(-b)}</b> to pay` : 'Settled'; }
 document.addEventListener('input', ev => {
@@ -179,6 +184,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   const el = ev.target; if (S.view !== 'sell' || !S.cart) return;
   if (el.id === 'tichk') { S.cart.ti = el.checked; render(); }
+  if (el.dataset.c === 'party_id') { const p = S.st.parties[el.value]; const lv = p && p.level === 'wholesale' ? 'wholesale' : 'retail'; if (lv !== S.cart.level) { S.cart.level = lv; repriceCart(); } }
   if (el.dataset.c === 'party_id' || el.dataset.c === 'ti_pid') { S.cart[el.dataset.c] = el.value; render(); }
 });
 document.addEventListener('keydown', ev => {
@@ -193,20 +199,21 @@ function renderSugg(q) {
   if (q.length < 2) { box.innerHTML = ''; return; }
   const st = S.st, inCart = new Set(S.cart.items.filter(i => i.t === 'unit').map(i => i.imei));
   const units = Object.values(st.units).filter(u => u.status === 'in_stock' && !inCart.has(u.imei) && (u.imei.toLowerCase().includes(q) || (u.imei2 || '').toLowerCase().includes(q) || pname(st.products[u.product_id]).toLowerCase().includes(q))).slice(0, 20);
-  const items = Object.values(st.products).filter(p => p.kind !== 'phone' && pname(p).toLowerCase().includes(q)).slice(0, 10);
+  const items = Object.values(st.products).filter(p => p.kind !== 'phone' && pmatch(p, q)).sort((a, b) => (stockOf(b.id) > 0) - (stockOf(a.id) > 0)).slice(0, 15);
   const sold = Object.values(st.units).filter(u => u.status !== 'in_stock' && u.imei.toLowerCase() === q);
   box.innerHTML = `<div class="sugg">${units.map(u => { const p = st.products[u.product_id]; return `<div class="li" data-act="addUnit" data-imei="${esc(u.imei)}"><div><div class="t">${esc(pname(p))} <span class="tag ${u.condition === 'used' ? 'used' : 'new'}">${u.condition === 'used' ? 'Used' : 'New'}</span></div><div class="m">IMEI ${esc(u.imei)}${u.color ? ' · ' + esc(u.color) : ''}${u.notes ? ' · ' + esc(u.notes) : ''}</div></div><div class="r">${money(u.price)}</div></div>`; }).join('')}
-  ${items.map(p => `<div class="li" data-act="addItem" data-id="${p.id}"><div><div class="t">${esc(pname(p))}</div><div class="m">${KIND_LABEL[p.kind]} · ${stockOf(p.id)} in stock</div></div><div class="r">${money(p.price)}</div></div>`).join('')}
+  ${items.map(p => `<div class="li" data-act="addItem" data-id="${p.id}"><div><div class="t">${esc(pname(p))}</div><div class="m">${esc(p.cat || KIND_LABEL[p.kind])}${p.compat ? ' · fits ' + esc(p.compat) : ''} · <span class="${stockOf(p.id) > 0 ? '' : 'neg'}">${stockOf(p.id)} in stock</span></div></div><div class="r">${money(priceFor(p, S.cart.level))}${S.cart.level === 'wholesale' && num(p.wprice) ? '<div class="small mut">wholesale</div>' : ''}</div></div>`).join('')}
   ${sold.map(u => `<div class="li"><div><div class="t neg">IMEI ${esc(u.imei)} is not in stock</div><div class="m">${esc(u.hist.length ? u.hist[u.hist.length - 1].text : u.status)}</div></div></div>`).join('')}
   ${!units.length && !items.length && !sold.length ? '<div class="empty">Nothing found in stock</div>' : ''}</div>`;
 }
 function addUnit(imei) { const u = S.st.units[imei]; if (!u) return; if (S.cart.items.some(i => i.imei === imei)) return toast('Already added'); S.cart.items.push({ t: 'unit', imei, price: u.price || (S.st.products[u.product_id] || {}).price || '' }); render(); }
 ACT.addUnit = d => addUnit(d.imei);
-ACT.addItem = d => { const ex = S.cart.items.find(i => i.t === 'qty' && i.product_id === d.id); if (ex) ex.qty = num(ex.qty) + 1; else S.cart.items.push({ t: 'qty', product_id: d.id, qty: 1, price: S.st.products[d.id].price || '' }); render(); };
+ACT.addItem = d => { const ex = S.cart.items.find(i => i.t === 'qty' && i.product_id === d.id); if (ex) ex.qty = num(ex.qty) + 1; else S.cart.items.push({ t: 'qty', product_id: d.id, qty: 1, price: priceFor(S.st.products[d.id], S.cart.level) || '' }); render(); };
+ACT.cartLevel = d => { S.cart.level = d.v; repriceCart(); render(); };
 ACT.cartDel = d => { S.cart.items.splice(+d.i, 1); render(); };
 ACT.cartMode = d => { S.cart.mode = d.v; render(); };
 ACT.cartReset = () => { S.cart = newCart(); render(); };
-ACT.cartNewCust = () => partyModal(null, 'customer', id => { S.cart.party_id = id; render(); });
+ACT.cartNewCust = () => partyModal(null, 'customer', id => { S.cart.party_id = id; const p = S.st.parties[id]; if (p && p.level === 'wholesale') { S.cart.level = 'wholesale'; repriceCart(); } render(); });
 ACT.tiNewModel = () => productModal(null, { kind: 'phone', onSave: id => { S.cart.ti_pid = id; render(); } });
 ACT.saleSave = async d => {
   const c = S.cart, st = S.st, k = calcCart(c);
@@ -217,7 +224,7 @@ ACT.saleSave = async d => {
     if (num(it.price) < 0) return toast('Price cannot be negative', true);
   }
   if (c.mode === 'party' && !c.party_id) return toast('Select the ledger customer', true);
-  if (c.mode === 'walkin' && Math.abs(k.bal) > 0.5) return toast(k.bal > 0 ? 'Udhaar needs a Ledger customer' : 'Paid amount is more than the bill', true);
+  if (c.mode === 'walkin' && Math.abs(k.bal) > 0.5) return toast(k.bal > 0 ? 'Credit needs a Ledger customer' : 'Paid amount is more than the bill', true);
   if (k.total < 0) return toast('Discount is more than the total', true);
   let tradein = null;
   if (c.ti) {
@@ -229,7 +236,7 @@ ACT.saleSave = async d => {
     tradein = { product_id: c.ti_pid, imei: im, imei2: cleanImei(c.ti_imei2), color: c.ti_color, notes: c.ti_notes, value: num(c.ti_value), price: num(c.ti_price) };
   }
   const id = uid(), no = nextNo('INV');
-  await emit('sale.add', { id, no, date: c.date || today(), party_id: c.mode === 'party' ? c.party_id : null, walkin: c.mode === 'walkin' ? { name: c.wname, phone: c.wphone, cnic: c.wcnic } : null, items: c.items.map(i => i.t === 'unit' ? { t: 'unit', imei: i.imei, price: num(i.price) } : { t: 'qty', product_id: i.product_id, qty: num(i.qty), price: num(i.price) }), discount: num(c.disc), tradein, paid: k.paid, method: c.method, warranty: c.warranty, note: c.note });
+  await emit('sale.add', { id, no, date: c.date || today(), party_id: c.mode === 'party' ? c.party_id : null, walkin: c.mode === 'walkin' ? { name: c.wname, phone: c.wphone, cnic: c.wcnic } : null, items: c.items.map(i => i.t === 'unit' ? { t: 'unit', imei: i.imei, price: num(i.price) } : { t: 'qty', product_id: i.product_id, qty: num(i.qty), price: num(i.price) }), discount: num(c.disc), tradein, paid: k.paid, method: c.method, warranty: c.warranty, note: c.note, level: c.level || 'retail' });
   S.cart = newCart(); render(); toast('Invoice ' + no + ' saved');
   if (d.print) printChoice('Print invoice ' + no, invoiceHtml(S.st.sales[id]));
 };
@@ -241,9 +248,9 @@ function invoiceHtml(s) {
   let i = 0;
   const rows = s.items.map(it => { i++; const pr = st.products[it.product_id];
     return it.t === 'unit' ? `<tr><td>${i}</td><td>${esc(pname(pr))} ${it.condition === 'used' ? '(Used)' : ''}<div style="font-size:11px">IMEI: ${esc(it.imei)}${it.imei2 ? ' / ' + esc(it.imei2) : ''}${it.color ? ' · ' + esc(it.color) : ''}</div></td><td class="n">1</td><td class="n hide-th">${money(it.price)}</td><td class="n">${money(it.price)}</td></tr>`
-      : `<tr><td>${i}</td><td>${esc(pname(pr))}</td><td class="n">${it.qty}</td><td class="n hide-th">${money(it.price)}</td><td class="n">${money(it.price * it.qty)}</td></tr>`; }).join('');
+      : `<tr><td>${i}</td><td>${esc(pname(pr))}${pr && pr.sku ? `<div style="font-size:11px">Code: ${esc(pr.sku)}</div>` : ''}</td><td class="n">${it.qty}</td><td class="n hide-th">${money(it.price)}</td><td class="n">${money(it.price * it.qty)}</td></tr>`; }).join('');
   const tiv = s.tradein ? s.tradein.value : 0;
-  return `${docHead('Sale Invoice', s.no, s.date)}${s.void ? '<div class="d-box"><b>CANCELLED</b> ' + esc(s.voidReason || '') + '</div>' : ''}
+  return `${docHead(s.level === 'wholesale' ? 'Wholesale Invoice' : 'Sale Invoice', s.no, s.date)}${s.void ? '<div class="d-box"><b>CANCELLED</b> ' + esc(s.voidReason || '') + '</div>' : ''}
   <div class="d-box"><b>Customer:</b> ${esc(cust.name || 'Walk-in customer')}${cust.phone ? ' · ' + esc(cust.phone) : ''}${cust.cnic ? ' · CNIC ' + esc(cust.cnic) : ''}${cust.address ? '<br>' + esc(cust.address) : ''}</div>
   <table><thead><tr><th>#</th><th>Item</th><th class="n">Qty</th><th class="n hide-th">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
   ${s.tradein ? `<div class="d-box"><b>Old phone taken in exchange:</b> ${esc(pname(st.products[s.tradein.product_id]))} · IMEI ${esc(s.tradein.imei)}${s.tradein.notes ? ' · ' + esc(s.tradein.notes) : ''} — <b>${money(tiv)}</b></div>` : ''}
@@ -269,17 +276,24 @@ function vInvoices() {
       if (q) arr = arr.filter(s => s.no.toLowerCase().includes(q) || (s.party_id && (st.parties[s.party_id] || {}).name || '').toLowerCase().includes(q) || (s.walkin && ((s.walkin.name || '') + ' ' + (s.walkin.phone || '')).toLowerCase().includes(q)) || s.items.some(i => (i.imei || '').toLowerCase().includes(q)));
       return salesList(arr.slice(0, 200));
     }
+    if (tab === 'ret') {
+      let arr = [...Object.values(st.returns).map(r => ({ ...r, kind: 'sr' })), ...Object.values(st.preturns).map(r => ({ ...r, kind: 'pr' }))].sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0));
+      if (q) arr = arr.filter(r => (r.no + ' ' + ((st.parties[r.party_id] || {}).name || '') + ' ' + (r.walkin ? r.walkin.name + ' ' + r.walkin.phone : '') + ' ' + r.items.map(i => i.imei || '').join(' ')).toLowerCase().includes(q));
+      return returnList(arr.slice(0, 200));
+    }
     let arr = Object.values(st.purchases).sort((a, b) => (b.at || 0) - (a.at || 0));
     if (q) arr = arr.filter(p => p.no.toLowerCase().includes(q) || (p.party_id && (st.parties[p.party_id] || {}).name || '').toLowerCase().includes(q) || (p.seller && ((p.seller.name || '') + ' ' + (p.seller.cnic || '') + ' ' + (p.seller.phone || '')).toLowerCase().includes(q)) || p.items.some(i => (i.imeis || []).some(x => cleanImei(x.imei).toLowerCase().includes(q))));
     return purchaseList(arr.slice(0, 200));
   };
-  return `<h2>Invoices</h2><div class="chips"><span class="chip ${tab === 'sales' ? 'on' : ''}" data-act="ui" data-k="invTab" data-v="sales">Sales</span><span class="chip ${tab === 'pur' ? 'on' : ''}" data-act="ui" data-k="invTab" data-v="pur">Purchases</span></div>
+  return `<h2>Invoices</h2><div class="chips"><span class="chip ${tab === 'sales' ? 'on' : ''}" data-act="ui" data-k="invTab" data-v="sales">Sales</span><span class="chip ${tab === 'pur' ? 'on' : ''}" data-act="ui" data-k="invTab" data-v="pur">Purchases</span><span class="chip ${tab === 'ret' ? 'on' : ''}" data-act="ui" data-k="invTab" data-v="ret">Returns</span></div>
+  ${canSell() ? '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="custReturn">↩ Customer return</button><button class="btn" data-act="supReturn">↪ Return to supplier</button></div>' : ''}
   <input data-ui="invQ" value="${esc(S.ui.invQ || '')}" placeholder="Search number, name, phone, CNIC or IMEI" style="margin-bottom:10px"><div id="list">${S.ui.list()}</div>`;
 }
 ACT.saleView = d => {
   const s = S.st.sales[d.id]; if (!s) return;
   const m = openModal('Invoice ' + s.no, `<div class="doc" style="font-size:13px">${invoiceHtml(s)}</div>
-    <div class="mf">${is('owner') && !s.void ? '<button class="btn d" data-v>Cancel invoice</button>' : ''}<button class="btn p" data-p>Print / PDF</button></div>`, { wide: true, focus: false });
+    <div class="mf">${is('owner') && !s.void ? '<button class="btn d" data-v>Cancel invoice</button>' : ''}${canSell() && !s.void ? '<button class="btn" data-r>Return items</button>' : ''}${invPhone(s) ? `<a class="btn" target="_blank" href="https://wa.me/${waNum(invPhone(s))}?text=${encodeURIComponent(invoiceText(s))}">WhatsApp</a>` : ''}<button class="btn p" data-p>Print / PDF</button></div>`, { wide: true, focus: false });
+  const rb = $('[data-r]', m); if (rb) rb.onclick = () => { m.close(); returnModal('customer', s); };
   $('[data-p]', m).onclick = () => printChoice('Print ' + s.no, invoiceHtml(s));
   const v = $('[data-v]', m); if (v) v.onclick = () => voidModal('Cancel invoice ' + s.no, 'Items go back to stock and payments are reversed. The invoice stays in records as cancelled.', async reason => { await emit('sale.void', { id: s.id, reason, date: today() }); m.close(); toast('Invoice cancelled'); });
 };
@@ -289,9 +303,153 @@ function voidModal(title, text, onYes) {
   $('form', m).onsubmit = async ev => { ev.preventDefault(); await onYes(formData(ev.target).reason); m.close(); };
 }
 
+// ================= RETURNS (customer returns & returns to supplier) =================
+function returnList(arr) {
+  if (!arr.length) return '<div class="list"><div class="empty">No returns yet</div></div>';
+  return `<div class="list">${arr.map(r => `<div class="li" data-act="retView" data-id="${r.id}" data-k="${r.kind}"><div><div class="t">${esc(r.no)} · ${esc((S.st.parties[r.party_id] || {}).name || (r.walkin && r.walkin.name) || 'Walk-in')} <span class="tag ${r.kind === 'sr' ? 'blue' : 'used'}">${r.kind === 'sr' ? 'From customer' : 'To supplier'}</span>${r.pending ? ' <span class="tag gold">not synced</span>' : ''}</div><div class="m">${fmtDate(r.date)} · ${r.items.reduce((a, i) => a + (i.t === 'unit' ? 1 : num(i.qty)), 0)} pcs${r.sale_no ? ' · against ' + esc(r.sale_no) : ''} · by ${esc(r.by)}</div></div><div class="r"><div class="t">${money(r.value)}</div>${num(r.refund) ? `<div class="small mut">${money(r.refund)} refunded</div>` : ''}</div></div>`).join('')}</div>`;
+}
+ACT.custReturn = () => returnModal('customer');
+ACT.supReturn = () => returnModal('supplier');
+ACT.retView = d => {
+  const r = d.k === 'sr' ? S.st.returns[d.id] : S.st.preturns[d.id]; if (!r) return;
+  const html = returnHtml(r, d.k);
+  const m = openModal(r.no, `<div class="doc" style="font-size:13px">${html}</div><div class="mf"><button class="btn p" data-p>Print / PDF</button></div>`, { wide: true, focus: false });
+  $('[data-p]', m).onclick = () => printChoice('Print ' + r.no, html);
+};
+function returnHtml(r, k) {
+  const st = S.st, pt = st.parties[r.party_id], cust = k === 'sr';
+  const who = pt ? pt.name + (pt.phone ? ' · ' + pt.phone : '') : (r.walkin ? (r.walkin.name || 'Walk-in') + (r.walkin.phone ? ' · ' + r.walkin.phone : '') : 'Walk-in');
+  let i = 0;
+  const rows = r.items.map(it => { i++; const pr = st.products[it.product_id]; const q = it.t === 'unit' ? 1 : num(it.qty); const rate = cust ? num(it.price) : num(it.cost);
+    return `<tr><td>${i}</td><td>${esc(pname(pr))}${it.imei ? `<div style="font-size:11px">IMEI ${esc(it.imei)}</div>` : ''}<div style="font-size:11px">${cust ? (it.cond === 'faulty' ? 'Faulty' : 'Good — back to stock') : (it.from === 'good' ? 'From good stock' : 'Faulty')}</div></td><td class="n">${q}</td><td class="n hide-th">${money(rate)}</td><td class="n">${money(rate * q)}</td></tr>`; }).join('');
+  const credit = r.value - num(r.refund);
+  return `${docHead(cust ? 'Return Receipt' : 'Return to Supplier', r.no, r.date)}<div class="d-box"><b>${cust ? 'Customer' : 'Supplier'}:</b> ${esc(who)}${r.sale_no ? '<br>Against invoice: ' + esc(r.sale_no) : ''}</div>
+  <table><thead><tr><th>#</th><th>Item</th><th class="n">Qty</th><th class="n hide-th">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+  <table class="d-tot"><tr class="b"><td>Return value</td><td class="n">${money(r.value)}</td></tr>${num(r.refund) ? `<tr><td>${cust ? 'Cash refunded' : 'Refund received'} (${METHODS[r.method] || 'Cash'})</td><td class="n">${money(r.refund)}</td></tr>` : ''}${pt && credit > 0.5 ? `<tr><td>${cust ? 'Credited to customer ledger' : 'Adjusted in supplier ledger'}</td><td class="n">${money(credit)}</td></tr>` : ''}${pt ? `<tr><td>Ledger balance after</td><td class="n">${money(Math.abs(balanceAfter(pt.id, r.no)))}</td></tr>` : ''}</table>
+  ${r.note ? `<div>Note: ${esc(r.note)}</div>` : ''}<div class="sign"><div>${cust ? 'Customer' : 'Supplier'} signature</div><div>For ${esc(shopName())}</div></div>${docFoot(false)}`;
+}
+function returnModal(kind, sale, presetPid, presetImei) {
+  const st = S.st, cust = kind === 'customer';
+  const R = { mode: cust ? (sale ? (sale.party_id ? 'party' : 'walkin') : 'walkin') : 'party', party_id: sale ? sale.party_id || '' : '', wname: sale && sale.walkin ? sale.walkin.name || '' : '', wphone: sale && sale.walkin ? sale.walkin.phone || '' : '', sale_no: sale ? sale.no : '', items: [], refund: '', refundSet: false, method: 'cash', note: '', date: today() };
+  if (sale) for (const it of sale.items) {
+    if (it.t === 'unit') { const u = st.units[it.imei]; if (u && u.status === 'sold' && u.sale_id === sale.id) R.items.push({ t: 'unit', imei: it.imei, product_id: it.product_id, qty: 0, max: 1, price: it.price, cond: 'faulty' }); }
+    else R.items.push({ t: 'qty', product_id: it.product_id, qty: 0, max: num(it.qty), price: it.price, cond: 'faulty' });
+  }
+  if (presetPid) R.items.push({ t: 'qty', product_id: presetPid, qty: st.defect[presetPid] || 1, cost: Math.round(st.avg[presetPid] || 0), from: 'faulty' });
+  if (presetImei) { const u = st.units[presetImei]; R.items.push({ t: 'unit', imei: presetImei, product_id: u.product_id, qty: 1, max: 1, cost: u.cost }); if (u.purchase_id && st.purchases[u.purchase_id]) R.party_id = st.purchases[u.purchase_id].party_id || ''; }
+  const parties = () => Object.values(S.st.parties).filter(x => x.type === (cust ? 'customer' : 'supplier')).sort((a, b) => a.name.localeCompare(b.name));
+  const rate = it => cust ? num(it.price) : num(it.cost);
+  const total = () => R.items.reduce((a, it) => a + rate(it) * num(it.qty), 0);
+  const refundVal = () => R.refundSet ? num(R.refund) : (cust && R.mode === 'walkin' ? total() : 0);
+  const m = openModal(cust ? 'Customer return' : 'Return to supplier', '<div id="rform"></div>', { wide: true, sticky: true });
+  const draw = () => {
+    $('#rform', m).innerHTML = `${cust ? `<div class="chips"><span class="chip ${R.mode === 'walkin' ? 'on' : ''}" data-md="walkin">Walk-in</span><span class="chip ${R.mode === 'party' ? 'on' : ''}" data-md="party">Ledger customer</span></div>` : ''}
+    <div class="f2">${R.mode === 'party' ? `<div class="full"><label>${cust ? 'Customer' : 'Supplier'}</label><select data-r="party_id"><option value="">Select…</option>${parties().map(x => `<option value="${x.id}" ${x.id === R.party_id ? 'selected' : ''}>${esc(x.name)}${x.level === 'wholesale' ? ' (wholesale)' : ''}</option>`).join('')}</select></div>` : `<div><label>Name</label><input data-r="wname" value="${esc(R.wname)}"></div><div><label>Phone</label><input data-r="wphone" value="${esc(R.wphone)}" inputmode="tel"></div>`}
+    ${cust ? `<div><label>Against invoice no. (optional)</label><div class="row"><input data-r="sale_no" class="grow" value="${esc(R.sale_no)}" placeholder="INV-0012"><button class="btn sm" data-load>Load</button></div></div>` : ''}<div><label>Date</label><input type="date" data-r="date" value="${R.date}"></div></div>
+    <label>${cust ? 'Add returned item — scan IMEI or search part' : 'Add item to return — scan IMEI or search part'}</label><input data-q autocomplete="off" placeholder="IMEI, part name, code or model"><div data-sg></div>
+    <h3>Items</h3>${R.items.length ? R.items.map((it, i) => { const pr = S.st.products[it.product_id];
+      return `<div class="cartline" style="grid-template-columns:1fr 60px 96px 34px"><div><div class="t">${esc(pname(pr))}</div><div class="small mut">${it.imei ? 'IMEI ' + esc(it.imei) + ' · ' : ''}${it.max ? 'max ' + it.max + ' · ' : ''}${cust ? '' : (it.t === 'qty' ? (S.st.defect[it.product_id] || 0) + ' faulty / ' + (S.st.qty[it.product_id] || 0) + ' good' : '')}</div>
+        <select data-i="${i}" data-f="${cust ? 'cond' : 'from'}" style="margin-top:4px;padding:5px 8px">${cust ? `<option value="faulty" ${it.cond === 'faulty' ? 'selected' : ''}>Faulty → faulty stock</option><option value="good" ${it.cond === 'good' ? 'selected' : ''}>Good → back to stock</option>` : it.t === 'qty' ? `<option value="faulty" ${it.from !== 'good' ? 'selected' : ''}>From faulty stock</option><option value="good" ${it.from === 'good' ? 'selected' : ''}>From good stock</option>` : '<option>This phone</option>'}</select></div>
+        <input inputmode="numeric" data-i="${i}" data-f="qty" value="${esc(it.qty)}" ${it.t === 'unit' ? 'title="1 = return this phone"' : ''}><input inputmode="decimal" data-i="${i}" data-f="${cust ? 'price' : 'cost'}" value="${esc(cust ? it.price : it.cost)}"><button class="x" data-rm="${i}">×</button></div>`; }).join('') + '<div class="small mut" style="margin-top:4px">Qty · ' + (cust ? 'Price each (credited)' : 'Cost each') + '</div>' : '<div class="empty">No items yet</div>'}
+    <div class="f3" style="margin-top:8px"><div><label>${cust ? 'Cash refund now (Rs)' : 'Refund received now (Rs)'}</label><input inputmode="decimal" data-r="refund" value="${esc(R.refundSet ? R.refund : '')}" placeholder="${cust && R.mode === 'walkin' ? 'full' : '0 = adjust in ledger'}"></div><div><label>Method</label>${methodSelect('m', R.method).replace('<select', '<select data-r="method"')}</div><div><label>Note</label><input data-r="note" value="${esc(R.note)}"></div></div>
+    <div id="rtot" style="margin-top:10px"></div><div class="err" id="rerr"></div><div class="mf"><button class="btn p" data-save>Save return</button></div>`;
+    tot();
+  };
+  const tot = () => { const t = total(), rf = refundVal(); $('#rtot', m).innerHTML = `<div class="sum"><span class="b">Return value</span><span class="b">${money(t)}</span><span>${cust ? 'Refunded now' : 'Refund received'}</span><span>${money(rf)}</span>${R.mode === 'party' ? `<span>${cust ? 'Credited to customer ledger' : 'Adjusted in supplier ledger'}</span><span>${money(t - rf)}</span>` : ''}</div>`; };
+  const sugg = q => {
+    const box = $('[data-sg]', m); q = String(q || '').trim().toLowerCase(); if (q.length < 2) { box.innerHTML = ''; return; }
+    const have = new Set(R.items.map(i => i.imei).filter(Boolean));
+    const units = Object.values(S.st.units).filter(u => !have.has(u.imei) && (cust ? u.status === 'sold' : ['in_stock', 'faulty'].includes(u.status)) && (u.imei.toLowerCase().includes(q) || pname(S.st.products[u.product_id]).toLowerCase().includes(q))).slice(0, 8);
+    const prods = Object.values(S.st.products).filter(x => x.kind !== 'phone' && pmatch(x, q)).slice(0, 10);
+    box.innerHTML = `<div class="sugg">${units.map(u => `<div class="li" data-au="${esc(u.imei)}"><div><div class="t">${esc(pname(S.st.products[u.product_id]))}</div><div class="m">IMEI ${esc(u.imei)} · ${esc(u.status === 'sold' ? 'sold for ' + money(u.sold_price) : u.status)}</div></div></div>`).join('')}${prods.map(x => `<div class="li" data-ap="${x.id}"><div><div class="t">${esc(pname(x))}</div><div class="m">${esc(x.cat || KIND_LABEL[x.kind])} · ${S.st.qty[x.id] || 0} good · ${S.st.defect[x.id] || 0} faulty</div></div></div>`).join('')}${!units.length && !prods.length ? '<div class="empty">Nothing found</div>' : ''}</div>`;
+  };
+  m.addEventListener('input', ev => { const el = ev.target; if (el.dataset.q != null) return sugg(el.value); if (el.dataset.r) { R[el.dataset.r] = el.value; if (el.dataset.r === 'refund') R.refundSet = el.value !== ''; } if (el.dataset.i) R.items[+el.dataset.i][el.dataset.f] = el.value; tot(); });
+  m.addEventListener('change', ev => { const el = ev.target; if (el.dataset.r === 'party_id') { R.party_id = el.value; draw(); } });
+  m.addEventListener('click', async ev => {
+    const t = ev.target.closest('[data-md],[data-au],[data-ap],[data-rm],[data-load],[data-save]'); if (!t) return;
+    if (t.dataset.md) { R.mode = t.dataset.md; R.refundSet = false; draw(); }
+    if (t.dataset.au) { const u = S.st.units[t.dataset.au]; R.items.push({ t: 'unit', imei: u.imei, product_id: u.product_id, qty: 1, max: 1, price: u.sold_price || u.price, cost: u.cost, cond: 'faulty' }); draw(); }
+    if (t.dataset.ap) { const x = S.st.products[t.dataset.ap]; R.items.push({ t: 'qty', product_id: x.id, qty: 1, price: priceFor(x, (S.st.parties[R.party_id] || {}).level), cost: Math.round(S.st.avg[x.id] || 0), cond: 'faulty', from: (S.st.defect[x.id] || 0) > 0 ? 'faulty' : 'good' }); draw(); }
+    if (t.dataset.rm != null) { R.items.splice(+t.dataset.rm, 1); draw(); }
+    if (t.dataset.load != null) { const s = Object.values(S.st.sales).find(x => x.no.toLowerCase() === String(R.sale_no).trim().toLowerCase() && !x.void); if (!s) return toast('Invoice not found', true); m.close(); returnModal('customer', s); }
+    if (t.dataset.save != null) {
+      const err = x => { $('#rerr', m).textContent = x; };
+      const lines = R.items.filter(it => num(it.qty) > 0);
+      if (!lines.length) return err('Enter the quantity returned for at least one item.');
+      if (R.mode === 'party' && !R.party_id) return err('Select the ' + (cust ? 'customer' : 'supplier') + '.');
+      for (const it of lines) {
+        const pr = S.st.products[it.product_id];
+        if (it.max && num(it.qty) > it.max) return err('Only ' + it.max + ' of ' + pname(pr) + ' on this invoice.');
+        if (it.t === 'unit' && num(it.qty) !== 1) return err('Phone quantity must be 1.');
+        if (it.t === 'unit') { const u = S.st.units[it.imei]; if (cust ? u.status !== 'sold' : !['in_stock', 'faulty'].includes(u.status)) return err('IMEI ' + it.imei + ' is not ' + (cust ? 'sold' : 'in stock') + '.'); }
+        if (!cust && it.t === 'qty') { const have = it.from === 'good' ? (S.st.qty[it.product_id] || 0) : (S.st.defect[it.product_id] || 0); if (num(it.qty) > have) return err('Only ' + have + ' ' + (it.from === 'good' ? 'good' : 'faulty') + ' ' + pname(pr) + ' in stock.'); }
+      }
+      const t2 = lines.reduce((a, it) => a + rate(it) * num(it.qty), 0), rf = refundVal();
+      if (cust && R.mode === 'walkin' && Math.abs(t2 - rf) > 0.5) return err('Walk-in customer: refund must equal the return value (or use a Ledger customer to give credit).');
+      const id = uid();
+      if (cust) {
+        const no = nextNo('SR');
+        await emit('sale.return', { id, no, date: R.date || today(), party_id: R.mode === 'party' ? R.party_id : null, walkin: R.mode === 'walkin' ? { name: R.wname, phone: R.wphone } : null, sale_no: R.sale_no || '', items: lines.map(it => it.t === 'unit' ? { t: 'unit', imei: it.imei, price: num(it.price), cond: it.cond } : { t: 'qty', product_id: it.product_id, qty: num(it.qty), price: num(it.price), cond: it.cond }), refund: rf, method: R.method, note: R.note });
+        m.close(); toast('Return ' + no + ' saved'); printChoice('Print return receipt', returnHtml(S.st.returns[id], 'sr'));
+      } else {
+        const no = nextNo('PR');
+        await emit('purchase.return', { id, no, date: R.date || today(), party_id: R.party_id, items: lines.map(it => it.t === 'unit' ? { t: 'unit', imei: it.imei, cost: num(it.cost) } : { t: 'qty', product_id: it.product_id, qty: num(it.qty), cost: num(it.cost), from: it.from || 'faulty' }), refund: rf, method: R.method, note: R.note });
+        m.close(); toast('Return ' + no + ' saved'); printChoice('Print return slip', returnHtml(S.st.preturns[id], 'pr'));
+      }
+    }
+  });
+  draw();
+}
+
+// ================= WhatsApp invoice text =================
+const invPhone = s => s.party_id ? (S.st.parties[s.party_id] || {}).phone : (s.walkin && s.walkin.phone);
+function invoiceText(s) {
+  const st = S.st, lines = s.items.map(it => { const pr = st.products[it.product_id]; return it.t === 'unit' ? `• ${pname(pr)} (IMEI ${it.imei}) — ${money(it.price)}` : `• ${it.qty} × ${pname(pr)} @ ${money(it.price)} = ${money(it.price * it.qty)}`; });
+  const p = s.party_id && st.parties[s.party_id];
+  return `${shopName()}\n${s.level === 'wholesale' ? 'Wholesale invoice' : 'Invoice'} ${s.no} · ${fmtDate(s.date)}\n\n${lines.join('\n')}\n${num(s.discount) ? '\nDiscount: ' + money(s.discount) : ''}\nTotal: ${money(s.total)}${s.tradein ? '\nExchange phone: ' + money(s.tradein.value) : ''}\nPaid: ${money(s.paid)}${s.due > 0.5 ? '\nBalance: ' + money(s.due) : ''}${p ? '\nTotal ledger balance: ' + money(balanceAfter(p.id, s.no)) : ''}\n\nShukriya!`;
+}
+
+// ================= Price list (for wholesale customers) =================
+ACT.priceList = () => {
+  const allCats = [...new Set([...PART_CATS, ...ACC_CATS])];
+  const m = openModal('Price list', `<form><div class="f2">
+    <div><label>Prices</label><select name="level"><option value="wholesale">Wholesale prices</option><option value="retail">Retail prices</option></select></div>
+    <div><label>Category</label><select name="cat"><option value="">All categories</option>${allCats.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div class="full"><label>Include</label><div class="row"><label style="margin:0"><input type="checkbox" name="part" checked style="width:auto"> Spare parts</label><label style="margin:0"><input type="checkbox" name="accessory" checked style="width:auto"> Accessories</label><label style="margin:0"><input type="checkbox" name="phone" style="width:auto"> Phones</label></div></div>
+    <div class="full row"><label style="margin:0"><input type="checkbox" name="instock" checked style="width:auto"> Only items in stock</label><label style="margin:0"><input type="checkbox" name="showqty" style="width:auto"> Show stock quantity</label></div>
+  </div><div class="mf"><button type="button" class="btn" data-copy>Copy for WhatsApp</button><button class="btn p">PDF / Print</button></div></form>`);
+  const opts = () => { const f = formData($('form', m)); return { level: f.level, cat: f.cat, kinds: ['part', 'accessory', 'phone'].filter(k => f[k]), instock: !!f.instock, showqty: !!f.showqty }; };
+  $('form', m).onsubmit = ev => { ev.preventDefault(); const o = opts(); m.close(); printDoc(priceListHtml(o), 'a4'); };
+  $('[data-copy]', m).onclick = async () => { const txt = priceListText(opts()); try { await navigator.clipboard.writeText(txt); toast('Price list copied — paste it in WhatsApp'); } catch { openModal('Copy this text', `<textarea style="min-height:300px">${esc(txt)}</textarea>`); } };
+};
+function priceListGroups(o) {
+  const st = S.st, groups = {};
+  for (const p of Object.values(st.products)) {
+    if (!o.kinds.includes(p.kind)) continue;
+    if (o.cat && p.kind !== 'phone' && (p.cat || 'Other') !== o.cat) continue;
+    if (o.cat && p.kind === 'phone') continue;
+    const q = stockOf(p.id); if (o.instock && q <= 0) continue;
+    const price = priceFor(p, o.level); if (!price) continue;
+    const g = p.kind === 'phone' ? 'Mobile phones' : (p.cat || KIND_LABEL[p.kind]);
+    (groups[g] = groups[g] || []).push({ p, price, q });
+  }
+  for (const g in groups) groups[g].sort((a, b) => pname(a.p).localeCompare(pname(b.p)));
+  return groups;
+}
+function priceListHtml(o) {
+  const groups = priceListGroups(o);
+  const body = Object.keys(groups).sort().map(g => `<h3 style="margin:12px 0 4px">${esc(g)}</h3><table><thead><tr><th>Item</th><th>Fits / details</th>${o.showqty ? '<th class="n">Stock</th>' : ''}<th class="n">Price</th></tr></thead><tbody>${groups[g].map(x => `<tr><td>${esc(pname(x.p))}${x.p.sku ? ` <span style="font-size:10px">(${esc(x.p.sku)})</span>` : ''}</td><td>${esc(x.p.compat || '')}</td>${o.showqty ? `<td class="n">${x.q}</td>` : ''}<td class="n">${money(x.price)}</td></tr>`).join('')}</tbody></table>`).join('');
+  return `${docHead((o.level === 'wholesale' ? 'Wholesale' : 'Retail') + ' Price List', '', today())}${body || '<p>No items match.</p>'}<div class="d-foot">Prices may change without notice. Stock subject to availability.</div><div class="d-pb">Software by PokitBio</div>`;
+}
+function priceListText(o) {
+  const groups = priceListGroups(o);
+  return `*${shopName()} — ${o.level === 'wholesale' ? 'Wholesale' : 'Retail'} price list* (${fmtDate(today())})\n` + Object.keys(groups).sort().map(g => `\n*${g}*\n` + groups[g].map(x => `${pname(x.p)}${x.p.compat ? ' (' + x.p.compat + ')' : ''} — ${money(x.price)}`).join('\n')).join('\n');
+}
+
 // ================= STOCK =================
 function vStock() {
-  const tab = S.ui.stockTab || 'new';
+  const tab = S.ui.stockTab || 'part';
+  const cat = S.ui.stockCat || '';
   S.ui.list = () => {
     const st = S.st, q = String(S.ui.stockQ || '').toLowerCase().trim();
     let out = '';
@@ -304,22 +462,26 @@ function vStock() {
     if (tab === 'new') ps = ps.filter(p => p.kind === 'phone' && (st.pstock[p.id] || {}).new);
     if (tab === 'used') ps = ps.filter(p => p.kind === 'phone' && (st.pstock[p.id] || {}).used);
     if (tab === 'models') ps = ps.filter(p => p.kind === 'phone');
-    if (tab === 'accessory' || tab === 'part') ps = ps.filter(p => p.kind === tab);
-    if (q && !(qi.length >= 5 && /^\d+$/.test(qi))) ps = ps.filter(p => pname(p).toLowerCase().includes(q));
+    if (tab === 'accessory' || tab === 'part') ps = ps.filter(p => p.kind === tab && (!cat || (p.cat || 'Other') === cat));
+    if (tab === 'faulty') { ps = ps.filter(p => (st.defect[p.id] || 0) > 0 || unitsOf(p.id, 'faulty').length); }
+    if (q && !(qi.length >= 5 && /^\d+$/.test(qi))) ps = ps.filter(p => pmatch(p, q));
     ps.sort((a, b) => pname(a).localeCompare(pname(b)));
     const showCost = !is('repairer');
     out += `<div class="list">${ps.length ? ps.map(p => {
       const k = st.pstock[p.id] || { new: 0, used: 0 };
-      const cnt = p.kind === 'phone' ? (tab === 'new' ? k.new : tab === 'used' ? k.used : k.new + k.used) : (st.qty[p.id] || 0);
+      const flt = (st.defect[p.id] || 0) + unitsOf(p.id, 'faulty').length;
+      const cnt = tab === 'faulty' ? flt : p.kind === 'phone' ? (tab === 'new' ? k.new : tab === 'used' ? k.used : k.new + k.used) : (st.qty[p.id] || 0);
       const low = num(p.min) > 0 && stockOf(p.id) <= num(p.min);
-      return `<div class="li" data-act="product" data-id="${p.id}"><div><div class="t">${esc(pname(p))}</div><div class="m">${p.kind === 'phone' ? `${k.new} new · ${k.used} used` : KIND_LABEL[p.kind]}${p.price ? ' · sale ' + money(p.price) : ''}${showCost && p.kind !== 'phone' && st.avg[p.id] ? ' · cost ' + money(st.avg[p.id]) : ''}</div></div><div class="r"><div class="t ${low ? 'neg' : ''}">${cnt}</div><div class="small mut">in stock</div></div></div>`;
+      return `<div class="li" data-act="product" data-id="${p.id}"><div><div class="t">${esc(pname(p))}${p.sku ? ' <span class="small mut">' + esc(p.sku) + '</span>' : ''}</div><div class="m">${p.kind === 'phone' ? `${k.new} new · ${k.used} used` : esc(p.cat || KIND_LABEL[p.kind])}${p.compat ? ' · fits ' + esc(p.compat) : ''}</div><div class="m">${p.price ? 'Retail ' + money(p.price) : ''}${num(p.wprice) ? ' · Wholesale ' + money(p.wprice) : ''}${showCost && p.kind !== 'phone' && st.avg[p.id] ? ' · cost ' + money(st.avg[p.id]) : ''}${flt && tab !== 'faulty' ? ' · <span class="neg">' + flt + ' faulty</span>' : ''}</div></div><div class="r"><div class="t ${low || tab === 'faulty' ? 'neg' : ''}">${cnt}</div><div class="small mut">${tab === 'faulty' ? 'faulty' : 'in stock'}</div></div></div>`;
     }).join('') : '<div class="empty">Nothing here yet</div>'}</div>`;
     return out;
   };
-  const tabs = [['new', 'New phones'], ['used', 'Used phones'], ['accessory', 'Accessories'], ['part', 'Repair parts'], ['models', 'All models']];
-  return `<div class="row between"><h2>Stock</h2>${is('owner', 'manager') ? '<button class="btn p" data-act="productNew">+ Add item / model</button>' : ''}</div>
-  <div class="chips">${tabs.map(([k, l]) => `<span class="chip ${tab === k ? 'on' : ''}" data-act="ui" data-k="stockTab" data-v="${k}">${l}</span>`).join('')}</div>
-  <input data-ui="stockQ" value="${esc(S.ui.stockQ || '')}" placeholder="Search model, or type an IMEI to check its history" style="margin-bottom:10px">
+  const tabs = [['part', 'Spare parts'], ['accessory', 'Accessories'], ['new', 'New phones'], ['used', 'Used phones'], ['models', 'All phone models'], ['faulty', 'Faulty']];
+  const cats = tab === 'part' ? PART_CATS : tab === 'accessory' ? ACC_CATS : null;
+  return `<div class="row between"><h2>Stock</h2><div class="row">${!is('repairer') ? '<button class="btn" data-act="priceList">Price list PDF</button>' : ''}${is('owner', 'manager') ? '<button class="btn p" data-act="productNew">+ Add item</button>' : ''}</div></div>
+  <div class="chips">${tabs.map(([k, l]) => `<span class="chip ${tab === k ? 'on' : ''}" data-act="stockTab" data-v="${k}">${l}</span>`).join('')}</div>
+  ${cats ? `<div class="chips"><span class="chip ${!cat ? 'on' : ''}" data-act="ui" data-k="stockCat" data-v="">All</span>${cats.map(c => `<span class="chip ${cat === c ? 'on' : ''}" data-act="ui" data-k="stockCat" data-v="${esc(c)}">${esc(c)}</span>`).join('')}</div>` : ''}
+  <input data-ui="stockQ" value="${esc(S.ui.stockQ || '')}" placeholder="Search part, code, compatible model — or type an IMEI to check its history" style="margin-bottom:10px">
   ${stockValueLine()}<div id="list">${S.ui.list()}</div>`;
 }
 function stockValueLine() {
@@ -329,23 +491,32 @@ function stockValueLine() {
   for (const p of Object.values(st.products)) if (p.kind !== 'phone') ac += Math.max(st.qty[p.id] || 0, 0) * (st.avg[p.id] || 0);
   return `<div class="small mut" style="margin-bottom:8px">Stock value at cost: phones ${money(ph)} · accessories & parts ${money(ac)}</div>`;
 }
-const unitTag = u => ({ in_stock: '<span class="tag new">In stock</span>', sold: '<span class="tag blue">Sold</span>', returned: '<span class="tag">Returned</span>', lost: '<span class="tag red">Lost</span>', void: '<span class="tag">Cancelled</span>' }[u.status] || '');
+ACT.stockTab = d => { S.ui.stockTab = d.v; S.ui.stockCat = ''; render(); };
+const unitTag = u => ({ faulty: '<span class="tag red">Faulty</span>', in_stock: '<span class="tag new">In stock</span>', sold: '<span class="tag blue">Sold</span>', returned: '<span class="tag">Returned</span>', lost: '<span class="tag red">Lost</span>', void: '<span class="tag">Cancelled</span>' }[u.status] || '');
 ACT.productNew = () => productModal(null, {});
 ACT.product = d => productView(d.id);
 function productModal(id, opt) {
   const p = id ? S.st.products[id] : { kind: opt.kind || 'phone' };
   const brands = [...new Set(Object.values(S.st.products).map(x => x.brand).filter(Boolean))].sort();
-  const m = openModal(id ? 'Edit ' + pname(p) : 'Add item / model', `<form><div class="f2">
-    <div class="full"><label>Type</label><select name="kind" ${id ? 'disabled' : ''}>${Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-    <div><label>Brand</label><input name="brand" list="brandl" value="${esc(p.brand || '')}" required placeholder="Samsung, Apple, Infinix…"><datalist id="brandl">${brands.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
-    <div><label>Model / item name</label><input name="model" value="${esc(p.model || '')}" required placeholder="Galaxy A15 / 20W charger"></div>
-    <div><label>Variant (RAM/storage/color)</label><input name="variant" value="${esc(p.variant || '')}" placeholder="8/256"></div>
-    <div><label>Sale price (Rs)</label><input name="price" inputmode="decimal" value="${esc(p.price || '')}"></div>
+  const catOpts = k => (k === 'accessory' ? ACC_CATS : PART_CATS).map(c => `<option ${p.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const m = openModal(id ? 'Edit ' + pname(p) : 'Add item', `<form><div class="f2">
+    <div><label>Type</label><select name="kind" ${id ? 'disabled' : ''}>${Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <div class="pf"><label>Category</label><select name="cat">${catOpts(p.kind)}</select></div>
+    <div><label>Brand</label><input name="brand" list="brandl" value="${esc(p.brand || '')}" required placeholder="Samsung, Apple, Infinix, OEM…"><datalist id="brandl">${brands.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
+    <div><label>Model / item name</label><input name="model" value="${esc(p.model || '')}" required placeholder="Galaxy A15 / A15 LCD / Y20 battery"></div>
+    <div><label>Variant / quality</label><input name="variant" value="${esc(p.variant || '')}" placeholder="8/256 · OLED · Original · Copy"></div>
+    <div class="pf"><label>Code / SKU</label><input name="sku" value="${esc(p.sku || '')}" placeholder="e.g. LCD-A15-OLED"></div>
+    <div class="pf full"><label>Fits these models (compatible)</label><input name="compat" value="${esc(p.compat || '')}" placeholder="A15, A15 5G, A25"></div>
+    <div><label>Retail price (Rs)</label><input name="price" inputmode="decimal" value="${esc(p.price || '')}"></div>
+    <div><label>Wholesale price (Rs)</label><input name="wprice" inputmode="decimal" value="${esc(p.wprice || '')}" placeholder="for dealers / technicians"></div>
     <div><label>Low stock alert at</label><input name="min" inputmode="numeric" value="${esc(p.min || '')}" placeholder="0 = off"></div>
   </div><div class="err"></div><div class="mf"><button class="btn p">Save</button></div></form>`);
+  const kindSel = $('select[name=kind]', m);
+  const showPf = () => { const k = kindSel.value; $$('.pf', m).forEach(e => e.style.display = k === 'phone' ? 'none' : ''); $('select[name=cat]', m).innerHTML = catOpts(k); };
+  kindSel.onchange = showPf; showPf();
   $('form', m).onsubmit = async ev => {
-    ev.preventDefault(); const f = formData(ev.target);
-    const data = { brand: f.brand, model: f.model, variant: f.variant, price: num(f.price), min: num(f.min) };
+    ev.preventDefault(); const f = formData(ev.target); const kind = id ? p.kind : f.kind;
+    const data = { brand: f.brand, model: f.model, variant: f.variant, price: num(f.price), wprice: num(f.wprice), min: num(f.min), ...(kind === 'phone' ? {} : { cat: f.cat, sku: f.sku, compat: f.compat }) };
     const dup = Object.values(S.st.products).find(x => x.id !== id && pname(x).toLowerCase() === pname(data).toLowerCase() && (id ? x.kind === p.kind : x.kind === f.kind));
     if (dup) { $('.err', m).textContent = 'This item already exists.'; return; }
     if (id) { await emit('product.update', { id, ...data }); m.close(); toast('Saved'); }
@@ -359,12 +530,21 @@ function productView(id) {
   const moves = (st.moves[id] || []).slice(-30).reverse();
   const showCost = !is('repairer');
   const sold = isPhone ? unitsOf(id, 'sold').length : 0;
-  const m = openModal(pname(p), `<div class="small mut">${KIND_LABEL[p.kind]} · sale price ${money(p.price)}${num(p.min) ? ' · alert at ' + p.min : ''}</div>
+  const flt = st.defect[id] || 0;
+  const m = openModal(pname(p), `<div class="small mut">${esc(p.cat || KIND_LABEL[p.kind])}${p.sku ? ' · code ' + esc(p.sku) : ''}${p.compat ? ' · fits ' + esc(p.compat) : ''}</div>
+    <div class="small mut">Retail ${money(p.price)}${num(p.wprice) ? ' · Wholesale ' + money(p.wprice) : ''}${num(p.min) ? ' · alert at ' + p.min : ''}</div>
+    ${!isPhone && (flt || is('owner', 'manager')) ? `<div class="notice ${flt ? 'warn' : ''}" style="margin-top:10px"><b>Faulty pieces: ${flt}</b>${is('owner', 'manager') ? `<div class="row" style="margin-top:6px"><button class="btn sm" data-fx="mark">Move good → faulty</button>${flt ? '<button class="btn sm" data-fx="fix">Faulty checked OK → stock</button><button class="btn sm" data-fx="scrap">Scrap faulty</button><button class="btn sm" data-fx="sup">Return to supplier</button>' : ''}</div>` : ''}</div>` : ''}
     ${isPhone ? `<h3>In stock (${units.length})</h3>${units.length ? `<div class="tw"><table class="t"><tr><th>IMEI</th><th>Type</th>${showCost ? '<th class="n">Cost</th>' : ''}<th class="n">Sale</th><th></th></tr>${units.map(u => `<tr><td>${esc(u.imei)}${u.color ? '<div class="small mut">' + esc(u.color) + '</div>' : ''}${u.notes ? '<div class="small mut">' + esc(u.notes) + '</div>' : ''}</td><td><span class="tag ${u.condition === 'used' ? 'used' : 'new'}">${u.condition === 'used' ? 'Used' : 'New'}</span></td>${showCost ? `<td class="n">${money(u.cost)}</td>` : ''}<td class="n">${money(u.price)}</td><td><button class="btn sm" data-u="${esc(u.imei)}">Open</button></td></tr>`).join('')}</table></div>` : '<div class="empty">None in stock</div>'}<div class="small mut">${sold} sold so far</div>`
     : `<h3>In stock: ${st.qty[id] || 0}</h3>${showCost ? `<div class="small mut">Average cost ${money(st.avg[id] || 0)}</div>` : ''}
        <h3>Movement</h3>${moves.length ? `<div class="tw"><table class="t"><tr><th>Date</th><th>Detail</th><th class="n">Qty</th></tr>${moves.map(x => `<tr><td>${fmtDate(x.date)}</td><td>${esc(x.desc)}</td><td class="n ${x.n < 0 ? 'neg' : 'pos'}">${x.n > 0 ? '+' : ''}${x.n}</td></tr>`).join('')}</table></div>` : '<div class="empty">No movement</div>'}`}
     <div class="mf">${is('owner', 'manager') ? `${!isPhone ? '<button class="btn" data-adj>Adjust stock</button>' : ''}<button class="btn" data-e>Edit</button>` : ''}</div>`, { wide: true, focus: false });
   $$('[data-u]', m).forEach(b => b.onclick = () => unitView(b.dataset.u));
+  $$('[data-fx]', m).forEach(b => b.onclick = () => {
+    const act = b.dataset.fx; if (act === 'sup') { m.close(); return returnModal('supplier', null, id); }
+    const t = { mark: 'Move good stock to faulty', fix: 'Faulty checked OK — back to stock', scrap: 'Scrap faulty pieces' }[act];
+    const mm = openModal(t + ' — ' + pname(p), `<form><div class="f2"><div><label>Quantity</label><input name="qty" inputmode="numeric" required value="1"></div><div><label>Reason</label><input name="reason" placeholder="Dead on arrival / tested OK / broken"></div></div><div class="mf"><button class="btn p">Save</button></div></form>`);
+    $('form', mm).onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target); const n = num(f.qty); if (n <= 0) return; if (act === 'mark' && n > (st.qty[id] || 0)) return toast('Only ' + (st.qty[id] || 0) + ' in good stock', true); if (act !== 'mark' && n > flt) return toast('Only ' + flt + ' faulty', true); await emit('stock.defect', { product_id: id, qty: n, action: act, reason: f.reason, date: today() }); mm.close(); m.close(); productView(id); toast('Updated'); };
+  });
   const e = $('[data-e]', m); if (e) e.onclick = () => { m.close(); productModal(id, {}); };
   const a = $('[data-adj]', m); if (a) a.onclick = () => {
     const mm = openModal('Adjust stock — ' + pname(p), `<form><p class="small mut">Use + for extra stock found / opening stock, − for damaged, lost or used in shop.</p><div class="f2"><div><label>Quantity (+ or −)</label><input name="qty" required inputmode="numeric" placeholder="e.g. 10 or -2"></div><div><label>Cost each (for +)</label><input name="cost" inputmode="decimal" value="${Math.round(st.avg[id] || 0) || ''}"></div><div class="full"><label>Reason</label><input name="reason" required placeholder="Opening stock / damaged / counted"></div></div><div class="mf"><button class="btn p">Save</button></div></form>`);
@@ -380,8 +560,9 @@ function unitView(imei) {
     ${u.notes ? `<div class="small">${esc(u.notes)}</div>` : ''}
     <div class="sum" style="margin:10px 0">${!is('repairer') ? `<span>Cost</span><span>${money(u.cost)}</span>` : ''}<span>Sale price</span><span>${money(u.price)}</span>${u.sold_price != null && u.status === 'sold' ? `<span>Sold for</span><span>${money(u.sold_price)}</span>` : ''}</div>
     <h3>History</h3><div class="timeline">${u.hist.map(h => `<div><b>${fmtDate(h.date)}</b> — ${esc(h.text)} ${h.ref ? '<span class="mut">(' + esc(h.ref) + ')</span>' : ''}</div>`).join('')}</div>
-    ${is('owner', 'manager') ? `<div class="mf">${u.status === 'in_stock' ? '<button class="btn d" data-s="returned">Returned to supplier</button><button class="btn d" data-s="lost">Lost / damaged</button><button class="btn" data-pr>Change price</button>' : ''}${u.status === 'returned' || u.status === 'lost' ? '<button class="btn" data-s="in_stock">Back in stock</button>' : ''}</div>` : ''}`, { focus: false });
+    ${is('owner', 'manager') ? `<div class="mf">${u.status === 'in_stock' ? '<button class="btn d" data-s="faulty">Mark faulty</button><button class="btn d" data-s="lost">Lost / damaged</button><button class="btn" data-pr>Change price</button>' : ''}${u.status === 'in_stock' || u.status === 'faulty' ? '<button class="btn d" data-sr>Return to supplier</button>' : ''}${u.status === 'returned' || u.status === 'lost' || u.status === 'faulty' ? '<button class="btn" data-s="in_stock">Back in stock</button>' : ''}</div>` : ''}`, { focus: false });
   $$('[data-s]', m).forEach(b => b.onclick = () => voidModal('Change status', 'IMEI ' + u.imei, async reason => { await emit('unit.update', { imei: u.imei, status: b.dataset.s, reason, date: today() }); m.close(); toast('Updated'); }));
+  const srb = $('[data-sr]', m); if (srb) srb.onclick = () => { m.close(); returnModal('supplier', null, null, u.imei); };
   const pr = $('[data-pr]', m); if (pr) pr.onclick = () => {
     const mm = openModal('Sale price', `<form><label>Sale price (Rs)</label><input name="price" inputmode="decimal" value="${u.price || ''}" required><label>Notes</label><input name="notes" value="${esc(u.notes)}"><div class="mf"><button class="btn p">Save</button></div></form>`);
     $('form', mm).onsubmit = async ev => { ev.preventDefault(); const f = formData(ev.target); await emit('unit.update', { imei: u.imei, price: num(f.price), notes: f.notes }); mm.close(); m.close(); unitView(imei); };
@@ -422,7 +603,7 @@ function purchaseModal() {
     ${P.items.map((it, i) => { const pr = S.st.products[it.product_id]; const ph = pr && pr.kind === 'phone';
       return `<div class="itembox"><div class="row"><select class="grow" data-i="${i}" data-f="product_id"><option value="">Select item / model…</option>${['phone', 'accessory', 'part'].map(k => `<optgroup label="${KIND_LABEL[k]}">${prods().filter(x => x.kind === k).map(x => `<option value="${x.id}" ${x.id === it.product_id ? 'selected' : ''}>${esc(pname(x))}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn sm" data-np="${i}">+ New model</button>${P.items.length > 1 ? `<button class="x" style="width:34px" data-rm="${i}">×</button>` : ''}</div>
       ${pr ? `<div class="f3">${ph ? `<div><label>Condition</label><select data-i="${i}" data-f="condition"><option value="new" ${it.condition === 'new' ? 'selected' : ''}>New (box pack)</option><option value="used" ${it.condition === 'used' ? 'selected' : ''}>Used</option></select></div>` : `<div><label>Quantity</label><input inputmode="numeric" data-i="${i}" data-f="qty" value="${esc(it.qty)}"></div>`}
-        <div><label>Cost each (Rs)</label><input inputmode="decimal" data-i="${i}" data-f="cost" value="${esc(it.cost)}"></div><div><label>Sale price (Rs)</label><input inputmode="decimal" data-i="${i}" data-f="price" value="${esc(it.price || pr.price || '')}"></div>
+        <div><label>Cost each (Rs)</label><input inputmode="decimal" data-i="${i}" data-f="cost" value="${esc(it.cost)}"></div><div><label>${ph ? 'Sale price (Rs)' : 'Retail price (Rs)'}</label><input inputmode="decimal" data-i="${i}" data-f="price" value="${esc(it.price || pr.price || '')}"></div>${ph ? '' : `<div><label>Wholesale price (Rs)</label><input inputmode="decimal" data-i="${i}" data-f="wprice" value="${esc(it.wprice || pr.wprice || '')}"></div>`}
         ${ph ? `<div class="full"><label>IMEIs — scan one per line (optional: IMEI1 / IMEI2 / color)</label><textarea data-i="${i}" data-f="imeis" placeholder="356789012345678\n356789012345679 / 356789012345680 / Black">${esc(it.imeis)}</textarea><div class="small mut" data-cnt="${i}">${parseImeis(it.imeis).length} phones</div></div>` : ''}</div>` : ''}</div>`; }).join('')}
     <button class="btn sm" data-add>+ Add another item</button>
     <div class="f3" style="margin-top:8px"><div><label>Paid now (Rs)</label><input inputmode="decimal" data-p="paid" value="${esc(P.paid)}" placeholder="0"></div><div><label>Paid by</label>${methodSelect('m', P.method).replace('<select', '<select data-p="method"')}</div><div><label>Note / bill no.</label><input data-p="note" value="${esc(P.note)}"></div></div>
@@ -448,11 +629,11 @@ function purchaseModal() {
           const ims = parseImeis(it.imeis); if (!ims.length) return err('Scan the IMEIs for ' + pname(pr));
           for (const x of ims) { if (seen.has(x.imei)) return err('IMEI repeated: ' + x.imei); seen.add(x.imei); const u = S.st.units[x.imei]; if (u && u.status === 'in_stock') return err('IMEI already in stock: ' + x.imei); }
           items.push({ product_id: pr.id, condition: it.condition, cost: num(it.cost), price: num(it.price), imeis: ims });
-        } else { if (num(it.qty) <= 0) return err('Enter quantity for ' + pname(pr)); items.push({ product_id: pr.id, qty: num(it.qty), cost: num(it.cost), price: num(it.price) }); }
+        } else { if (num(it.qty) <= 0) return err('Enter quantity for ' + pname(pr)); items.push({ product_id: pr.id, qty: num(it.qty), cost: num(it.cost), price: num(it.price), wprice: num(it.wprice) }); }
       }
       const t2 = total();
-      if (!P.party_id && Math.abs(t2 - num(P.paid)) > 0.5) return err('Without a supplier the full amount must be paid. Select a supplier for udhaar.');
-      const upd = []; for (const it of items) { const pr = S.st.products[it.product_id]; if (num(it.price) && num(it.price) !== num(pr.price)) upd.push(['product.update', { id: pr.id, price: num(it.price) }]); }
+      if (!P.party_id && Math.abs(t2 - num(P.paid)) > 0.5) return err('Without a supplier the full amount must be paid. Select a supplier to buy on credit.');
+      const upd = []; for (const it of items) { const pr = S.st.products[it.product_id]; const ch = {}; if (num(it.price) && num(it.price) !== num(pr.price)) ch.price = num(it.price); if (num(it.wprice) && num(it.wprice) !== num(pr.wprice)) ch.wprice = num(it.wprice); if (Object.keys(ch).length) upd.push(['product.update', { id: pr.id, ...ch }]); }
       const id = uid(), no = nextNo('PUR');
       await emitMany([...upd, ['purchase.add', { id, no, mode: 'supplier', date: P.date || today(), party_id: P.party_id || null, items, paid: num(P.paid), method: P.method, note: P.note }]]);
       m.close(); toast('Purchase ' + no + ' saved');
@@ -530,7 +711,7 @@ ACT.newJob = () => {
   const custs = Object.values(S.st.parties).filter(p => p.type === 'customer').sort((a, b) => a.name.localeCompare(b.name));
   const m = openModal('New repair job', `<form><div class="f2">
     <div><label>Customer name *</label><input name="name" required></div><div><label>Phone *</label><input name="phone" inputmode="tel" required></div>
-    <div class="full"><label>Ledger customer (optional — for udhaar)</label><select name="party_id"><option value="">— none —</option>${custs.map(p => `<option value="${p.id}">${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select></div>
+    <div class="full"><label>Ledger customer (optional — for credit)</label><select name="party_id"><option value="">— none —</option>${custs.map(p => `<option value="${p.id}">${esc(p.name)} ${p.phone ? '· ' + esc(p.phone) : ''}</option>`).join('')}</select></div>
     <div><label>Device *</label><input name="device" required placeholder="Redmi Note 12"></div><div><label>IMEI</label><input name="imei" inputmode="numeric"></div>
     <div class="full"><label>Problem *</label><input name="issue" required placeholder="Screen broken, not charging…"></div>
     <div><label>Received with</label><input name="received" placeholder="SIM tray, cover, no charger"></div><div><label>Lock code / pattern</label><input name="lock"></div>
@@ -612,13 +793,14 @@ function vKhata() {
     let arr = Object.values(st.parties).filter(p => p.type === tab);
     if (q) arr = arr.filter(p => (p.name + ' ' + (p.phone || '') + ' ' + (p.cnic || '')).toLowerCase().includes(q));
     if (S.ui.khDue === '1') arr = arr.filter(p => Math.abs(st.bal[p.id] || 0) > 0.5);
+    if (S.ui.khWs === '1') arr = arr.filter(p => p.level === 'wholesale');
     arr.sort((a, b) => Math.abs(st.bal[b.id] || 0) - Math.abs(st.bal[a.id] || 0) || a.name.localeCompare(b.name));
-    return `<div class="list">${arr.length ? arr.map(p => { const b = st.bal[p.id] || 0; return `<div class="li" data-act="party" data-id="${p.id}"><div><div class="t">${esc(p.name)}</div><div class="m">${esc(p.phone || '')}${p.cnic ? ' · ' + esc(p.cnic) : ''}</div></div><div class="r"><div class="t ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'mut'}">${money(Math.abs(b))}</div><div class="small mut">${b > 0 ? 'to receive' : b < 0 ? 'to pay' : 'settled'}</div></div></div>`; }).join('') : '<div class="empty">No one here yet</div>'}</div>`;
+    return `<div class="list">${arr.length ? arr.map(p => { const b = st.bal[p.id] || 0; return `<div class="li" data-act="party" data-id="${p.id}"><div><div class="t">${esc(p.name)}${levelTag(p)}</div><div class="m">${esc(p.phone || '')}${p.cnic ? ' · ' + esc(p.cnic) : ''}</div></div><div class="r"><div class="t ${b > 0 ? 'pos' : b < 0 ? 'neg' : 'mut'}">${money(Math.abs(b))}</div><div class="small mut">${b > 0 ? 'to receive' : b < 0 ? 'to pay' : 'settled'}</div></div></div>`; }).join('') : '<div class="empty">No one here yet</div>'}</div>`;
   };
   let tr = 0, tp = 0; for (const p of Object.values(S.st.parties)) { const b = S.st.bal[p.id] || 0; if (b > 0) tr += b; else tp -= b; }
   return `<div class="row between"><h2>Ledger</h2><button class="btn p" data-act="partyNew" data-t="${tab}">+ Add ${tab}</button></div>
   <div class="tiles" style="grid-template-columns:1fr 1fr"><div class="tile"><div class="k">Total to receive</div><div class="v pos">${money(tr)}</div></div><div class="tile"><div class="k">Total to pay</div><div class="v neg">${money(tp)}</div></div></div>
-  <div class="chips"><span class="chip ${tab === 'customer' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="customer">Customers</span><span class="chip ${tab === 'supplier' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="supplier">Suppliers</span><span class="chip ${S.ui.khDue === '1' ? 'on' : ''}" data-act="ui" data-k="khDue" data-v="${S.ui.khDue === '1' ? '' : '1'}">With balance only</span></div>
+  <div class="chips"><span class="chip ${tab === 'customer' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="customer">Customers</span><span class="chip ${tab === 'supplier' ? 'on' : ''}" data-act="ui" data-k="khTab" data-v="supplier">Suppliers</span><span class="chip ${S.ui.khDue === '1' ? 'on' : ''}" data-act="ui" data-k="khDue" data-v="${S.ui.khDue === '1' ? '' : '1'}">With balance only</span>${tab === 'customer' ? `<span class="chip ${S.ui.khWs === '1' ? 'on' : ''}" data-act="ui" data-k="khWs" data-v="${S.ui.khWs === '1' ? '' : '1'}">Wholesale dealers</span>` : ''}</div>
   <input data-ui="khQ" value="${esc(S.ui.khQ || '')}" placeholder="Search name, phone, CNIC" style="margin-bottom:10px"><div id="list">${S.ui.list()}</div>`;
 }
 ACT.partyNew = d => partyModal(null, d.t);
@@ -629,13 +811,15 @@ function partyModal(id, type, onSave) {
     <div class="full"><label>Name *</label><input name="name" value="${esc(p.name || '')}" required></div>
     <div><label>Phone</label><input name="phone" inputmode="tel" value="${esc(p.phone || '')}"></div><div><label>CNIC</label><input name="cnic" value="${esc(p.cnic || '')}"></div>
     <div class="full"><label>Address / shop</label><input name="address" value="${esc(p.address || '')}"></div>
-    ${!id ? `<div class="full"><label>Opening balance (Rs)</label><input name="opening" inputmode="decimal" placeholder="${type === 'supplier' ? 'Amount you already owe them' : 'Old udhaar they already owe you'}"></div>` : ''}
+    ${p.type === 'customer' ? `<div class="full"><label>Customer type</label><select name="level"><option value="retail" ${p.level !== 'wholesale' ? 'selected' : ''}>Retail customer</option><option value="wholesale" ${p.level === 'wholesale' ? 'selected' : ''}>Wholesale — dealer / technician / shop (gets wholesale prices)</option></select></div>` : ''}
+    ${!id ? `<div class="full"><label>Opening balance (Rs)</label><input name="opening" inputmode="decimal" placeholder="${type === 'supplier' ? 'Amount you already owe them' : 'Old credit they already owe you'}"></div>` : ''}
   </div><div class="mf"><button class="btn p">Save</button></div></form>`);
   $('form', m).onsubmit = async ev => {
     ev.preventDefault(); const f = formData(ev.target);
-    if (id) { await emit('party.update', { id, name: f.name, phone: f.phone, cnic: f.cnic, address: f.address }); m.close(); toast('Saved'); return; }
+    const lv = p.type === 'customer' ? { level: f.level || 'retail' } : {};
+    if (id) { await emit('party.update', { id, name: f.name, phone: f.phone, cnic: f.cnic, address: f.address, ...lv }); m.close(); toast('Saved'); return; }
     const nid = uid(); const op = num(f.opening);
-    await emit('party.add', { id: nid, type, name: f.name, phone: f.phone, cnic: f.cnic, address: f.address, opening: type === 'supplier' ? -op : op, date: today() });
+    await emit('party.add', { id: nid, type, name: f.name, phone: f.phone, cnic: f.cnic, address: f.address, ...lv, opening: type === 'supplier' ? -op : op, date: today() });
     m.close(); toast('Added'); if (onSave) onSave(nid);
   };
 }
@@ -649,7 +833,7 @@ function statementHtml(pid) {
 function partyView(id) {
   const st = S.st, p = st.parties[id]; if (!p) return;
   const rows = statementRows(id).reverse(); const b = st.bal[id] || 0;
-  const m = openModal(p.name, `<div class="small mut">${p.type === 'supplier' ? 'Supplier' : 'Customer'}${p.phone ? ' · <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : ''}${p.cnic ? ' · CNIC ' + esc(p.cnic) : ''}${p.address ? ' · ' + esc(p.address) : ''}</div>
+  const m = openModal(p.name, `<div class="small mut">${p.type === 'supplier' ? 'Supplier' : p.level === 'wholesale' ? 'Wholesale customer' : 'Customer'}${p.phone ? ' · <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : ''}${p.cnic ? ' · CNIC ' + esc(p.cnic) : ''}${p.address ? ' · ' + esc(p.address) : ''}</div>
     <div class="tile" style="margin:10px 0"><div class="k">Balance</div><div class="v">${balText(b)}</div></div>
     <div class="row" style="margin-bottom:10px">${canMoney() ? `<button class="btn ok" data-in>Receive payment</button><button class="btn" data-out>Give payment</button>` : ''}<button class="btn" data-pr>Statement PDF</button>${p.phone ? `<a class="btn" target="_blank" href="https://wa.me/${waNum(p.phone)}?text=${encodeURIComponent(`Assalam o Alaikum ${p.name}, ${shopName()} — your current balance is ${money(Math.abs(b))} ${b > 0 ? 'due' : b < 0 ? 'payable to you' : ''}. Shukriya.`)}">WhatsApp</a>` : ''}<button class="btn" data-e>Edit</button></div>
     ${rows.length ? `<div class="tw"><table class="t"><tr><th>Date</th><th>Detail</th><th class="n">Dr</th><th class="n">Cr</th><th class="n">Bal</th></tr>${rows.map(x => `<tr><td>${fmtDate(x.date)}<div class="small mut">${esc(x.ref)}</div></td><td>${esc(x.desc)}</td><td class="n">${x.dr ? money(x.dr) : ''}</td><td class="n">${x.cr ? money(x.cr) : ''}</td><td class="n">${money(Math.abs(x.bal))}</td></tr>`).join('')}</table></div>` : '<div class="empty">No entries yet</div>'}`, { wide: true, focus: false });
@@ -723,9 +907,12 @@ function reportData(from, to) {
   const reps = Object.values(st.repairs).filter(r => r.status === 'delivered' && inR(r.deliveredOn || ''));
   const purs = Object.values(st.purchases).filter(p => !p.void && inR(p.date));
   const exps = Object.values(st.expenses).filter(x => !x.void && inR(x.date));
-  const R = { sales: sales.length, revenue: 0, cost: 0, discount: 0, newPh: 0, usedPh: 0, accRev: 0, tradeins: 0, tradeVal: 0, repCount: reps.length, repRev: 0, repParts: 0, purSup: 0, purUsed: 0, usedCount: 0, exp: 0, expCat: {}, byModel: {}, byUser: {}, cin: 0, cout: 0 };
+  const rets = Object.values(st.returns).filter(r => inR(r.date));
+  const prets = Object.values(st.preturns).filter(r => inR(r.date));
+  const R = { wsRev: 0, wsCount: 0, retValue: 0, retCost: 0, retCount: rets.length, pretValue: prets.reduce((a, r) => a + r.value, 0), pretCount: prets.length, sales: sales.length, revenue: 0, cost: 0, discount: 0, newPh: 0, usedPh: 0, accRev: 0, tradeins: 0, tradeVal: 0, repCount: reps.length, repRev: 0, repParts: 0, purSup: 0, purUsed: 0, usedCount: 0, exp: 0, expCat: {}, byModel: {}, byUser: {}, cin: 0, cout: 0 };
   for (const s of sales) {
     R.revenue += s.total; R.cost += s.cost; R.discount += num(s.discount);
+    if (s.level === 'wholesale') { R.wsRev += s.total; R.wsCount++; }
     if (s.tradein) { R.tradeins++; R.tradeVal += s.tradein.value; }
     const u = R.byUser[s.by] = R.byUser[s.by] || { n: 0, amt: 0 }; u.n++; u.amt += s.total;
     for (const it of s.items) {
@@ -739,7 +926,9 @@ function reportData(from, to) {
   for (const p of purs) { if (p.mode === 'used') { R.purUsed += p.total; R.usedCount += p.items.reduce((a, b) => a + b.count, 0); } else R.purSup += p.total; }
   for (const x of exps) { R.exp += num(x.amount); R.expCat[x.cat] = (R.expCat[x.cat] || 0) + num(x.amount); }
   for (const c of st.cash) if (inR(c.date) && c.kind !== 'transfer') { if (c.amt > 0) R.cin += c.amt; else R.cout -= c.amt; }
-  R.gross = R.revenue - R.cost; R.repProfit = R.repRev - R.repParts; R.net = R.gross + R.repProfit - R.exp;
+  for (const r of rets) { R.retValue += r.value; R.retCost += r.cost; }
+  R.faultyVal = Object.entries(st.defect).reduce((a, [pid, n]) => a + Math.max(n, 0) * (st.avg[pid] || 0), 0) + Object.values(st.units).filter(u => u.status === 'faulty').reduce((a, u) => a + u.cost, 0);
+  R.gross = R.revenue - R.cost - (R.retValue - R.retCost); R.repProfit = R.repRev - R.repParts; R.net = R.gross + R.repProfit - R.exp;
   return R;
 }
 function reportBody(from, to, forPrint) {
@@ -747,7 +936,10 @@ function reportBody(from, to, forPrint) {
   const models = Object.entries(R.byModel).sort((a, b) => b[1].rev - a[1].rev);
   return `<div class="tiles">
     <div class="tile"><div class="k">Sales</div><div class="v">${money(R.revenue)}</div><div class="s">${R.sales} invoices · ${R.newPh} new + ${R.usedPh} used phones</div></div>
-    ${pf ? `<div class="tile"><div class="k">Profit on sales</div><div class="v pos">${money(R.gross)}</div><div class="s">after cost of goods</div></div>` : ''}
+    <div class="tile"><div class="k">Wholesale / retail</div><div class="v">${money(R.wsRev)}</div><div class="s">${R.wsCount} wholesale · retail ${money(R.revenue - R.wsRev)}</div></div>
+    <div class="tile"><div class="k">Customer returns</div><div class="v neg">${money(R.retValue)}</div><div class="s">${R.retCount} returns · to suppliers ${money(R.pretValue)}</div></div>
+    ${pf ? `<div class="tile"><div class="k">Faulty stock now</div><div class="v">${money(R.faultyVal)}</div><div class="s">at cost — return or claim</div></div>` : ''}
+    ${pf ? `<div class="tile"><div class="k">Profit on sales</div><div class="v pos">${money(R.gross)}</div><div class="s">after cost of goods & returns</div></div>` : ''}
     <div class="tile"><div class="k">Repairs</div><div class="v">${money(R.repRev)}</div><div class="s">${R.repCount} delivered${pf ? ' · profit ' + money(R.repProfit) : ''}</div></div>
     <div class="tile"><div class="k">Expenses</div><div class="v neg">${money(R.exp)}</div></div>
     ${pf ? `<div class="tile"><div class="k">Net profit</div><div class="v ${R.net >= 0 ? 'pos' : 'neg'}">${money(R.net)}</div><div class="s">sales + repairs − expenses</div></div>` : ''}
@@ -777,7 +969,7 @@ function vSettings() {
   return `<h2>Settings</h2>
   <div class="card"><div class="row between"><div><div class="t">${esc(S.user.name)}</div><div class="small mut">${esc(S.user.username)} · ${ROLE_LABEL[role()]}</div></div><div class="row"><button class="btn" data-act="myPin">Change my PIN</button><button class="btn d" data-act="logout">Log out</button></div></div></div>
   ${is('owner') ? `<div class="card"><h3 style="margin-top:0">Shop details (printed on invoices)</h3><form id="shopf"><div class="f2">
-    <div><label>Shop name</label><input name="shop" value="${esc(s.shop || S.cfgShop)}" placeholder="e.g. Ateeq G Mobiles" required></div><div><label>Phone</label><input name="phone" value="${esc(s.phone)}"></div>
+    <div><label>Shop name</label><input name="shop" value="${esc(s.shop || S.cfgShop)}" placeholder="e.g. Al Madina Mobile & Parts" required></div><div><label>Phone</label><input name="phone" value="${esc(s.phone)}"></div>
     <div class="full"><label>Address</label><input name="address" value="${esc(s.address)}"></div>
     <div><label>Default warranty</label><input name="warranty" value="${esc(s.warranty)}"></div><div><label>Default print</label><select name="printMode"><option value="a4" ${s.printMode !== 'thermal' ? 'selected' : ''}>A4 / PDF</option><option value="thermal" ${s.printMode === 'thermal' ? 'selected' : ''}>Thermal 80mm</option></select></div>
     <div class="full"><label>Terms at bottom of invoice</label><textarea name="terms">${esc(s.terms)}</textarea></div></div><div class="mf"><button class="btn p">Save shop details</button></div></form></div>
@@ -788,7 +980,7 @@ function vSettings() {
     <p class="small mut">The app works without internet. Everything you save is kept on this device and uploads automatically when internet comes back.</p><button class="btn" data-act="syncNow">Sync now</button>
     ${is('owner') && !S.events.length && !S.outbox.length ? '<button class="btn" data-act="seed">Load sample data</button>' : ''}</div>
   ${isStandalone() ? '' : `<div class="card"><h3 style="margin-top:0">Install on this phone / laptop</h3><p class="small mut">Installed, the app opens full-screen from its own icon like a normal app, and works offline.</p>${installBtn(true) || '<p class="small">On Android: Chrome menu ⋮ → <b>Install app</b> (or Add to Home screen).<br>On iPhone: Safari Share button → <b>Add to Home Screen</b>.<br>On laptop: click the install icon at the right end of the Chrome address bar.</p>'}</div>`}
-  <p class="credit">Developed by PokitBio</p>`;
+  <p class="credit">PokitBio Mobile Shop Management · Developed by PokitBio</p>`;
 }
 document.addEventListener('submit', async ev => {
   if (ev.target.id !== 'shopf') return; ev.preventDefault();
@@ -820,35 +1012,54 @@ function userModal(u) {
 
 // ================= sample data (for showing the app) =================
 ACT.seed = async () => {
-  if (!(await confirmBox('This adds sample phones, customers, invoices and a repair job so you can try the app. Only use this on a demo/test setup — sample records stay in the database. Continue?', 'Load sample data'))) return;
+  if (!(await confirmBox('This adds sample spare parts, dealers, wholesale invoices, repairs and returns so you can try the app. Only use this on a demo/test setup — sample records stay in the database. Continue?', 'Load sample data'))) return;
   const t = today(), d1 = addDays(t, -3), d2 = addDays(t, -1);
   const im = () => '35' + String(Math.floor(Math.random() * 1e13)).padStart(13, '0');
-  const P = (kind, brand, model, variant, price, min = 0) => ({ id: uid(), kind, brand, model, variant, price, min });
-  const a15 = P('phone', 'Samsung', 'Galaxy A15', '8/256', 52000, 2), r13 = P('phone', 'Xiaomi', 'Redmi 13C', '6/128', 33500, 2), hot = P('phone', 'Infinix', 'Hot 40', '8/256', 36500, 1), ip13 = P('phone', 'Apple', 'iPhone 13', '128GB', 0), a10 = P('phone', 'Samsung', 'Galaxy A10', '2/32', 0);
-  const chg = P('accessory', 'Samsung', '25W fast charger', '', 1800, 5), buds = P('accessory', 'Audionic', 'Airbuds 425', '', 3200, 3), cover = P('accessory', 'Generic', 'Back cover', '', 400, 10), glass = P('accessory', 'Generic', 'Tempered glass', '', 300, 20);
-  const scr = P('part', 'Xiaomi', 'Redmi Note 10 screen', 'OLED', 6000, 1), bat = P('part', 'Generic', 'Battery (Redmi)', '', 2000, 2), port = P('part', 'Generic', 'Charging port', 'Type-C', 600, 3);
-  const prods = [a15, r13, hot, ip13, a10, chg, buds, cover, glass, scr, bat, port];
-  const sup = { id: uid(), type: 'supplier', name: 'Hall Road Mobile Wholesale', phone: '03001234567', address: 'Hall Road, Lahore', opening: 0, date: d1 };
-  const cust = { id: uid(), type: 'customer', name: 'Bilal Ahmed', phone: '03111234567', address: 'Peoples Colony', opening: 5000, date: d1 };
-  const aI = [im(), im(), im()], rI = [im(), im(), im()], hI = [im(), im()], iI = im();
+  const P = (kind, cat, brand, model, variant, sku, compat, cost, price, wprice, qty, min = 0) => ({ id: uid(), kind, cat, brand, model, variant, sku, compat, price, wprice, min, _cost: cost, _qty: qty });
+  const lcdA15 = P('part', 'LCD / Screen', 'Samsung', 'A15 LCD', 'OLED', 'LCD-A15', 'A15, A15 5G', 4200, 6500, 5200, 12, 3);
+  const lcdRN12 = P('part', 'LCD / Screen', 'Xiaomi', 'Redmi Note 12 LCD', 'Original', 'LCD-RN12', 'Redmi Note 12, Note 12 4G', 5200, 7800, 6300, 8, 2);
+  const lcdHot = P('part', 'LCD / Screen', 'Infinix', 'Hot 30 LCD', 'Copy', 'LCD-HOT30', 'Hot 30, Hot 30i, Hot 30 Play', 2600, 4200, 3300, 10, 3);
+  const lcdIp11 = P('part', 'LCD / Screen', 'Apple', 'iPhone 11 LCD', 'Incell', 'LCD-IP11', 'iPhone 11', 3800, 6000, 4700, 6, 2);
+  const batY20 = P('part', 'Battery', 'Vivo', 'Y20 battery', 'B-O9', 'BAT-Y20', 'Y20, Y20s, Y12s', 900, 1800, 1250, 25, 5);
+  const batBN54 = P('part', 'Battery', 'Xiaomi', 'BN54 battery', '', 'BAT-BN54', 'Redmi 9, Redmi Note 9', 850, 1700, 1150, 20, 5);
+  const port = P('part', 'Charging port / flex', 'OEM', 'Type-C charging port', 'Universal', 'PORT-C', 'Most Type-C phones', 120, 500, 250, 60, 10);
+  const bgIp12 = P('part', 'Back glass / housing', 'Apple', 'iPhone 12 back glass', 'Big hole', 'BG-IP12', 'iPhone 12', 450, 1200, 750, 15, 3);
+  const spk = P('part', 'Speaker / mic', 'Oppo', 'A5s ringer speaker', '', 'SPK-A5S', 'A5s, A7, A12', 150, 450, 280, 30, 5);
+  const tool = P('part', 'Tools & machines', 'Relife', 'Screwdriver set', '', 'TL-SCR', '', 900, 1800, 1400, 5, 1);
+  const chg = P('accessory', 'Charger / cable', 'Generic', '20W Type-C charger', '', 'ACC-CH20', '', 550, 1200, 800, 40, 10);
+  const glass = P('accessory', 'Glass protector', 'Generic', '9D tempered glass', '', 'ACC-GL9D', 'All models', 30, 250, 80, 300, 50);
+  const buds = P('accessory', 'Handsfree / earbuds', 'Audionic', 'Airbuds 550', '', 'ACC-AB550', '', 1100, 2500, 1700, 15, 3);
+  const parts = [lcdA15, lcdRN12, lcdHot, lcdIp11, batY20, batBN54, port, bgIp12, spk, tool, chg, glass, buds];
+  const a15 = { id: uid(), kind: 'phone', brand: 'Samsung', model: 'Galaxy A15', variant: '8/256', price: 52000, wprice: 49500, min: 1 };
+  const ip11 = { id: uid(), kind: 'phone', brand: 'Apple', model: 'iPhone 11', variant: '128GB', price: 0, min: 0 };
+  const hall = { id: uid(), type: 'supplier', name: 'Hall Road Parts Wholesale', phone: '03001234567', address: 'Hall Road, Lahore', opening: 0, date: d1 };
+  const khi = { id: uid(), type: 'supplier', name: 'Saddar Mobile Market (Karachi)', phone: '03211112223', address: 'Saddar, Karachi', opening: 0, date: d1 };
+  const star = { id: uid(), type: 'customer', level: 'wholesale', name: 'Star Mobile Repair', phone: '03111234567', address: 'Jhang Road', opening: 12000, date: d1 };
+  const bism = { id: uid(), type: 'customer', level: 'wholesale', name: 'Bismillah Mobile Zone', phone: '03451239876', address: 'Madina Town', opening: 0, date: d1 };
+  const imran = { id: uid(), type: 'customer', level: 'retail', name: 'Imran Ali', phone: '03331112233', address: 'Peoples Colony', opening: 0, date: d1 };
+  const aI = [im(), im()], ipI = im();
   const ev = [];
-  ev.push(['account.opening', { method: 'cash', amount: 150000, date: d1, note: 'Opening cash' }], ['account.opening', { method: 'bank', amount: 500000, date: d1, note: 'Opening bank' }]);
-  prods.forEach(p => ev.push(['product.add', p]));
-  ev.push(['party.add', sup], ['party.add', cust]);
-  ev.push(['purchase.add', { id: uid(), no: 'PUR-0001', mode: 'supplier', date: d1, party_id: sup.id, items: [
-    { product_id: a15.id, condition: 'new', cost: 47500, price: 52000, imeis: aI.map((x, i) => ({ imei: x, imei2: im(), color: ['Black', 'Blue', 'Black'][i] })) },
-    { product_id: r13.id, condition: 'new', cost: 30000, price: 33500, imeis: rI.map(x => ({ imei: x, imei2: '', color: 'Navy' })) },
-    { product_id: hot.id, condition: 'new', cost: 33000, price: 36500, imeis: hI.map(x => ({ imei: x, imei2: '', color: 'Gold' })) },
-    { product_id: chg.id, qty: 10, cost: 1100, price: 1800 }, { product_id: buds.id, qty: 6, cost: 2200, price: 3200 }, { product_id: cover.id, qty: 40, cost: 120, price: 400 }, { product_id: glass.id, qty: 60, cost: 60, price: 300 },
-    { product_id: scr.id, qty: 2, cost: 4200, price: 6000 }, { product_id: bat.id, qty: 4, cost: 1100, price: 2000 }, { product_id: port.id, qty: 10, cost: 150, price: 600 }], paid: 300000, method: 'bank', note: 'Bill #4471' }]);
-  ev.push(['purchase.add', { id: uid(), no: 'UP-0001', mode: 'used', date: d2, seller: { name: 'Usman Ali', phone: '03211234567', cnic: '33100-0000000-1', address: 'Madina Town' }, items: [{ product_id: ip13.id, condition: 'used', cost: 118000, price: 132000, imeis: [{ imei: iI, imei2: im(), color: 'Midnight' }], notes: 'Small scratch on back', details: { grade: 'B — good', battery: '86%', pta: 'Approved', box: 'Box + cable' } }], paid: 118000, method: 'cash' }]);
-  ev.push(['sale.add', { id: uid(), no: 'INV-0001', date: d2, party_id: null, walkin: { name: 'Hamza', phone: '03331234567', cnic: '' }, items: [{ t: 'unit', imei: aI[0], price: 51500 }, { t: 'qty', product_id: cover.id, qty: 1, price: 400 }, { t: 'qty', product_id: glass.id, qty: 1, price: 300 }], discount: 200, tradein: null, paid: 52000, method: 'cash', warranty: '1 year official Samsung warranty', note: '' }]);
-  ev.push(['sale.add', { id: uid(), no: 'INV-0002', date: t, party_id: cust.id, walkin: null, items: [{ t: 'unit', imei: rI[0], price: 33500 }, { t: 'qty', product_id: chg.id, qty: 1, price: 1800 }], discount: 0, tradein: { product_id: a10.id, imei: im(), imei2: '', color: 'Black', notes: 'Old, working, no box', value: 8000, price: 11000 }, paid: 15000, method: 'jazzcash', warranty: S.st.settings.warranty, note: 'Balance in 2 weeks' }]);
-  const job = uid();
-  ev.push(['repair.add', { id: job, no: 'JOB-0001', date: d2, name: 'Kamran', phone: '03451234567', party_id: null, device: 'Redmi Note 10', imei: '', issue: 'Screen broken', received: 'Phone only', lock: '', estimate: 7500, due: t, advance: 1500, method: 'cash', assigned_to: S.user.id }]);
-  ev.push(['repair.update', { id: job, status: 'in_progress', parts: [{ product_id: scr.id, qty: 1, price: 6000 }] }]);
-  ev.push(['expense.add', { id: uid(), cat: 'Tea / Food', amount: 450, method: 'cash', date: t, note: 'Tea for staff' }]);
-  ev.push(['payment.add', { id: uid(), no: 'RCV-0001', party_id: sup.id, dir: 'out', amount: 50000, method: 'bank', date: t, note: 'Part payment' }]);
+  ev.push(['account.opening', { method: 'cash', amount: 100000, date: d1, note: 'Opening cash' }], ['account.opening', { method: 'bank', amount: 400000, date: d1, note: 'Opening bank' }]);
+  for (const p of parts) { const { _cost, _qty, ...clean } = p; ev.push(['product.add', clean]); }
+  ev.push(['product.add', a15], ['product.add', ip11]);
+  [hall, khi, star, bism, imran].forEach(x => ev.push(['party.add', x]));
+  const partsTotal = parts.reduce((a, p) => a + p._cost * p._qty, 0);
+  ev.push(['purchase.add', { id: uid(), no: 'PUR-0001', mode: 'supplier', date: d1, party_id: hall.id, items: parts.map(p => ({ product_id: p.id, qty: p._qty, cost: p._cost, price: p.price, wprice: p.wprice })), paid: Math.round(partsTotal * 0.7 / 1000) * 1000, method: 'bank', note: 'Bill #A-2291' }]);
+  ev.push(['purchase.add', { id: uid(), no: 'PUR-0002', mode: 'supplier', date: d1, party_id: khi.id, items: [{ product_id: a15.id, condition: 'new', cost: 47000, price: 52000, imeis: aI.map((x, i) => ({ imei: x, imei2: im(), color: ['Black', 'Blue'][i] })) }], paid: 94000, method: 'bank', note: '' }]);
+  ev.push(['purchase.add', { id: uid(), no: 'UP-0001', mode: 'used', date: d2, seller: { name: 'Usman Ali', phone: '03211234567', cnic: '33100-0000000-1', address: 'Madina Town' }, items: [{ product_id: ip11.id, condition: 'used', cost: 62000, price: 72000, imeis: [{ imei: ipI, imei2: im(), color: 'White' }], notes: 'Battery 81%, face ID working', details: { grade: 'B — good', battery: '81%', pta: 'Approved', box: 'Only phone' } }], paid: 62000, method: 'cash' }]);
+  ev.push(['sale.add', { id: uid(), no: 'INV-0001', date: d2, party_id: star.id, walkin: null, level: 'wholesale', items: [{ t: 'qty', product_id: lcdA15.id, qty: 5, price: 5200 }, { t: 'qty', product_id: batY20.id, qty: 10, price: 1250 }, { t: 'qty', product_id: port.id, qty: 20, price: 250 }], discount: 0, tradein: null, paid: 20000, method: 'jazzcash', warranty: 'LCD: check before fitting. No warranty after fitting or on broken glass.', note: '' }]);
+  ev.push(['sale.add', { id: uid(), no: 'INV-0002', date: t, party_id: bism.id, walkin: null, level: 'wholesale', items: [{ t: 'qty', product_id: lcdRN12.id, qty: 3, price: 6300 }, { t: 'qty', product_id: glass.id, qty: 50, price: 80 }], discount: 0, tradein: null, paid: 22900, method: 'cash', warranty: 'LCD: check before fitting.', note: '' }]);
+  ev.push(['sale.add', { id: uid(), no: 'INV-0003', date: t, party_id: null, walkin: { name: 'Hamza', phone: '03331234567', cnic: '' }, level: 'retail', items: [{ t: 'unit', imei: aI[0], price: 51500 }, { t: 'qty', product_id: glass.id, qty: 1, price: 250 }, { t: 'qty', product_id: chg.id, qty: 1, price: 1200 }], discount: 450, tradein: null, paid: 52500, method: 'cash', warranty: '1 year official Samsung warranty', note: '' }]);
+  const j1 = uid(), j2 = uid();
+  ev.push(['repair.add', { id: j1, no: 'JOB-0001', date: d2, name: 'Kamran', phone: '03451234567', party_id: null, device: 'iPhone 11', imei: '', issue: 'Screen broken, touch not working', received: 'Phone only', lock: '', estimate: 7500, due: t, advance: 2000, method: 'cash', assigned_to: S.user.id }]);
+  ev.push(['repair.update', { id: j1, status: 'ready', parts: [{ product_id: lcdIp11.id, qty: 1, price: 6000 }] }]);
+  ev.push(['repair.add', { id: j2, no: 'JOB-0002', date: t, name: 'Ayesha', phone: '03007654321', party_id: null, device: 'Vivo Y20', imei: '', issue: 'Battery drains fast', received: 'Phone + cover', lock: '', estimate: 2200, due: t, advance: 0, method: 'cash', assigned_to: S.user.id }]);
+  ev.push(['repair.update', { id: j2, status: 'ready', parts: [{ product_id: batY20.id, qty: 1, price: 1800 }] }]);
+  ev.push(['repair.deliver', { id: j2, date: t, charge: 2200, paid: 2200, method: 'cash', returned: false }]);
+  ev.push(['sale.return', { id: uid(), no: 'SR-0001', date: t, party_id: star.id, walkin: null, sale_no: 'INV-0001', items: [{ t: 'qty', product_id: lcdA15.id, qty: 1, price: 5200, cond: 'faulty' }], refund: 0, method: 'cash', note: 'Dead on arrival — no display' }]);
+  ev.push(['purchase.return', { id: uid(), no: 'PR-0001', date: t, party_id: hall.id, items: [{ t: 'qty', product_id: lcdA15.id, qty: 1, cost: 4200, from: 'faulty' }], refund: 0, method: 'cash', note: 'Faulty A15 LCD sent back for claim' }]);
+  ev.push(['payment.add', { id: uid(), no: 'RCV-0001', party_id: star.id, dir: 'in', amount: 15000, method: 'cash', date: t, note: '' }]);
+  ev.push(['expense.add', { id: uid(), cat: 'Tea / Food', amount: 400, method: 'cash', date: t, note: 'Tea for staff' }]);
   await emitMany(ev); toast('Sample data loaded'); S.view = 'home'; render();
 };
 
@@ -872,6 +1083,7 @@ ACT.installIOS = () => openModal('Install on iPhone', `<ol class="small" style="
   try { await idb.open(); S.events = (await idb.get('events')) || []; S.seq = (await idb.get('seq')) || 0; S.outbox = (await idb.get('outbox')) || []; S.users = (await idb.get('users')) || []; } catch (e) { console.warn('Local storage unavailable', e); }
   if (S.user && S.user.role === 'repairer') S.view = 'repairs';
   rebuild();
+  fetch('/api/config').then(r => r.json()).then(c => { if (c.shop && !S.cfgShop) { S.cfgShop = c.shop; localStorage.setItem('mb_shop', c.shop); render(); } }).catch(() => { });
   if (S.token) sync(true);
   setInterval(() => sync(), 20000);
   window.addEventListener('online', () => { S.online = true; sync(); });

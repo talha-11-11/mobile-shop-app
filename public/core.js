@@ -1,8 +1,11 @@
-// Ateeq G Mobiles — core: storage, sync, business logic. Developed by PokitBio.
+// PokitBio Mobile Shop Management — core: storage, sync, business logic. Developed by PokitBio.
 'use strict';
 const METHODS = { cash: 'Cash', bank: 'Bank', jazzcash: 'JazzCash', easypaisa: 'Easypaisa' };
 const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', accounts: 'Accounts', repairer: 'Repairer' };
-const KIND_LABEL = { phone: 'Mobile phone', accessory: 'Accessory', part: 'Repair part' };
+const KIND_LABEL = { phone: 'Mobile phone', accessory: 'Accessory', part: 'Spare part' };
+const PART_CATS = ['LCD / Screen', 'Battery', 'Charging port / flex', 'Back glass / housing', 'Camera', 'Speaker / mic', 'Buttons / flex', 'IC / board parts', 'Tools & machines', 'Other'];
+const ACC_CATS = ['Charger / cable', 'Handsfree / earbuds', 'Cover / case', 'Glass protector', 'Power bank', 'Other'];
+const priceFor = (p, level) => p ? (level === 'wholesale' && num(p.wprice) ? num(p.wprice) : num(p.price)) : 0;
 const REPAIR_STATUS = { received: 'Received', in_progress: 'In repair', ready: 'Ready', delivered: 'Delivered', returned: 'Returned (not fixed)' };
 const EXP_CATS = ['Rent', 'Salaries', 'Electricity', 'Internet / Phone', 'Tea / Food', 'Transport', 'Shop maintenance', 'Marketing', 'Outside repair', 'Other'];
 
@@ -25,7 +28,7 @@ const cleanImei = s => String(s || '').replace(/\s+/g, '').toUpperCase();
 // ---------- local database (IndexedDB) ----------
 const idb = {
   db: null,
-  open() { return new Promise((res, rej) => { const r = indexedDB.open('mobibook', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
+  open() { return new Promise((res, rej) => { const r = indexedDB.open('mobile-parts-shop', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
   get(k) { return new Promise(res => { try { const q = this.db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); } catch { res(undefined); } }); },
   set(k, v) { return new Promise(res => { try { const tx = this.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); } catch { res(); } }); },
 };
@@ -39,7 +42,7 @@ const S = {
   ui: {}, cart: null,
 };
 // Shop name shown everywhere; the owner can edit it in Settings.
-const shopName = () => (S.st && S.st.settings.shop) || S.cfgShop || 'Ateeq G Mobiles';
+const shopName = () => (S.st && S.st.settings.shop) || S.cfgShop || 'PokitBio Mobile Shop Management';
 S.cfgShop = localStorage.getItem('mb_shop') || '';
 const role = () => S.user ? S.user.role : '';
 const is = (...r) => r.includes(role());
@@ -114,9 +117,9 @@ async function sync(force) {
 // ---------- business logic: build current state from all records ----------
 function reduce(evs) {
   const st = {
-    settings: { shop: 'Ateeq G Mobiles', address: '', phone: '', terms: 'Sold items are checked in front of the customer.\nWarranty as written on the invoice. No warranty on water damage, broken screens or opened sets.', warranty: '7 days checking warranty', printMode: 'a4' },
-    products: {}, units: {}, parties: {}, sales: {}, purchases: {}, payments: {}, expenses: {}, repairs: {},
-    ledger: {}, cash: [], qty: {}, avg: {}, moves: {}, nums: { INV: 0, PUR: 0, UP: 0, JOB: 0, RCV: 0 },
+    settings: { shop: '', address: '', phone: '', terms: 'Sold items are checked in front of the customer.\nWarranty as written on the invoice. No warranty on water damage, broken screens or opened sets.', warranty: '7 days checking warranty', printMode: 'a4' },
+    products: {}, units: {}, parties: {}, sales: {}, purchases: {}, payments: {}, expenses: {}, repairs: {}, returns: {}, preturns: {}, defect: {},
+    ledger: {}, cash: [], qty: {}, avg: {}, moves: {}, nums: { INV: 0, PUR: 0, UP: 0, JOB: 0, RCV: 0, SR: 0, PR: 0 },
   };
   const ledger = (pid, en) => { if (!pid) return; (st.ledger[pid] = st.ledger[pid] || []).push(en); };
   const cash = (m, amt, date, desc, ref, kind) => { if (!amt) return; st.cash.push({ m: METHODS[m] ? m : 'cash', amt, date, desc, ref, kind }); };
@@ -258,7 +261,59 @@ function reduce(evs) {
         const u = st.units[cleanImei(d.imei)]; if (!u) break;
         if (d.price != null) u.price = num(d.price);
         if (d.notes != null) u.notes = d.notes;
-        if (d.status && d.status !== u.status) { hist(u, d.date || today(), { in_stock: 'Back in stock', returned: 'Returned to supplier', lost: 'Marked lost / damaged' }[d.status] + (d.reason ? ' — ' + d.reason : ''), ''); u.status = d.status; }
+        if (d.status && d.status !== u.status) { hist(u, d.date || today(), { in_stock: 'Back in stock', returned: 'Returned to supplier', lost: 'Marked lost / damaged', faulty: 'Marked faulty' }[d.status] + (d.reason ? ' — ' + d.reason : ''), ''); u.status = d.status; }
+        break;
+      }
+
+      // ---- returns & faulty stock (wholesale parts) ----
+      case 'sale.return': {
+        seeNum(d.no);
+        let value = 0, cost = 0;
+        const who = partyName(d.party_id) || (d.walkin && d.walkin.name) || 'customer';
+        const items = (d.items || []).map(it => {
+          const faulty = it.cond === 'faulty';
+          if (it.t === 'unit') {
+            const im = cleanImei(it.imei); const u = st.units[im]; const c = u ? u.cost : 0;
+            if (u) { u.status = faulty ? 'faulty' : 'in_stock'; delete u.sale_id; hist(u, d.date, 'Returned by ' + who + (faulty ? ' (faulty)' : '') + ' — ' + money(it.price), d.no); }
+            value += num(it.price); cost += c;
+            return { ...it, imei: im, product_id: u ? u.product_id : it.product_id, cost: c };
+          }
+          const n = num(it.qty), c = (st.avg[it.product_id] || 0) * n;
+          if (faulty) { st.defect[it.product_id] = (st.defect[it.product_id] || 0) + n; (st.moves[it.product_id] = st.moves[it.product_id] || []).push({ date: d.date, n: 0, desc: n + ' faulty returned by ' + who + ' (' + d.no + ')', ref: d.no }); }
+          else qty(it.product_id, n, st.avg[it.product_id] || 0, d.date, 'Returned by ' + who, d.no);
+          value += num(it.price) * n; cost += c;
+          return { ...it, cost: c };
+        });
+        st.returns[d.id] = { ...d, items, value, cost, by, pending, at: e.ts };
+        if (num(d.refund)) cash(d.method, -num(d.refund), d.date, 'Refund on return ' + d.no + ' — ' + who, d.no, 'refund');
+        if (d.party_id) { ledger(d.party_id, { date: d.date, ref: d.no, desc: 'Goods returned', dr: 0, cr: value }); if (num(d.refund)) ledger(d.party_id, { date: d.date, ref: d.no, desc: 'Refund given (' + (METHODS[d.method] || 'Cash') + ')', dr: num(d.refund), cr: 0 }); }
+        break;
+      }
+      case 'purchase.return': {
+        seeNum(d.no);
+        let value = 0;
+        const sup = partyName(d.party_id) || 'supplier';
+        const items = (d.items || []).map(it => {
+          if (it.t === 'unit') {
+            const im = cleanImei(it.imei); const u = st.units[im];
+            if (u) { u.status = 'returned'; hist(u, d.date, 'Returned to ' + sup + ' for ' + money(it.cost), d.no); }
+            value += num(it.cost); return { ...it, imei: im, product_id: u ? u.product_id : it.product_id };
+          }
+          const n = num(it.qty);
+          if (it.from === 'faulty') { st.defect[it.product_id] = (st.defect[it.product_id] || 0) - n; (st.moves[it.product_id] = st.moves[it.product_id] || []).push({ date: d.date, n: 0, desc: n + ' faulty returned to ' + sup + ' (' + d.no + ')', ref: d.no }); }
+          else qty(it.product_id, -n, null, d.date, 'Returned to ' + sup, d.no);
+          value += num(it.cost) * n; return it;
+        });
+        st.preturns[d.id] = { ...d, items, value, by, pending, at: e.ts };
+        if (num(d.refund)) cash(d.method, num(d.refund), d.date, 'Refund from ' + sup + ' on ' + d.no, d.no, 'refund');
+        if (d.party_id) { ledger(d.party_id, { date: d.date, ref: d.no, desc: 'Goods returned to supplier', dr: value, cr: 0 }); if (num(d.refund)) ledger(d.party_id, { date: d.date, ref: d.no, desc: 'Refund received (' + (METHODS[d.method] || 'Cash') + ')', dr: 0, cr: num(d.refund) }); }
+        break;
+      }
+      case 'stock.defect': {
+        const n = num(d.qty), pid = d.product_id;
+        if (d.action === 'mark') { qty(pid, -n, null, d.date, 'Moved to faulty: ' + (d.reason || ''), 'FLT'); st.defect[pid] = (st.defect[pid] || 0) + n; }
+        else if (d.action === 'fix') { st.defect[pid] = (st.defect[pid] || 0) - n; qty(pid, n, st.avg[pid] || 0, d.date, 'Faulty checked OK / repaired: ' + (d.reason || ''), 'FLT'); }
+        else if (d.action === 'scrap') { st.defect[pid] = (st.defect[pid] || 0) - n; (st.moves[pid] = st.moves[pid] || []).push({ date: d.date, n: 0, desc: n + ' faulty scrapped: ' + (d.reason || ''), ref: 'FLT' }); }
         break;
       }
 
@@ -311,7 +366,7 @@ function reduce(evs) {
 function rebuild(fromSync) {
   S.st = reduce(S.events.concat(S.outbox));
   if (S.st.settings.shop && S.st.settings.shop !== S.cfgShop) { S.cfgShop = S.st.settings.shop; localStorage.setItem('mb_shop', S.cfgShop); }
-  document.title = shopName();
+  document.title = S.cfgShop ? S.cfgShop + ' · PokitBio' : 'PokitBio Mobile Shop Management';
   if (typeof render === 'function') {
     const a = document.activeElement;
     const typing = fromSync && a && $('#main') && $('#main').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);

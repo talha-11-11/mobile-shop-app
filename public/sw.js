@@ -1,5 +1,5 @@
 // Offline support: app shell is cached; data sync is handled by app.js
-const CACHE = 'agm-v3';
+const CACHE = 'pokitbio-shop-v4';
 const SHELL = ['/icon-192.png', '/icon-512.png', '/', '/index.html', '/core.js', '/views.js', '/styles.css', '/manifest.json', '/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });

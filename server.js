@@ -1,4 +1,4 @@
-// Ateeq G Mobiles — server
+// PokitBio Mobile Shop Management — server
 // Developed by PokitBio
 // Storage: Postgres (Neon) when DATABASE_URL is set, otherwise a local JSON file (for testing).
 // Data is append-only: updates never delete existing records.
@@ -10,8 +10,8 @@ const fs = require('fs');
 
 const PORT = process.env.PORT || 3000;
 const SECRET = process.env.SECRET || 'change-this-secret-in-render';
-const APP_NAME = 'Ateeq G Mobiles';
-const SHOP_NAME = process.env.SHOP_NAME || 'Ateeq G Mobiles';
+const APP_NAME = 'PokitBio Mobile Shop Management';
+const SHOP_NAME = process.env.SHOP_NAME || '';
 const ROLES = ['owner', 'manager', 'accounts', 'repairer'];
 
 // ---------- Which role may write which record type ----------
@@ -34,6 +34,9 @@ const PERMS = {
   'expense.void': ['owner'],
   'account.opening': ['owner'],
   'account.transfer': ['owner', 'accounts'],
+  'sale.return': ['owner', 'manager'],
+  'purchase.return': ['owner', 'manager'],
+  'stock.defect': ['owner', 'manager'],
   'repair.add': ['owner', 'manager', 'repairer'],
   'repair.update': ['owner', 'manager', 'repairer'],
   'repair.deliver': ['owner', 'manager', 'accounts'],
@@ -156,6 +159,7 @@ app.use((req, res, next) => {
   next();
 });
 
+
 function auth(req, res, next) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, '');
   const p = verify(tok);
@@ -246,10 +250,10 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.ht
   await store.init();
   await refreshUsers();
   if (!userCache.length) {
-    await store.addUser({ id: crypto.randomUUID(), username: 'owner', name: 'Ateeq (Owner)', role: 'owner', pin_hash: hashPin(process.env.OWNER_PIN || '1234') });
+    await store.addUser({ id: crypto.randomUUID(), username: 'owner', name: 'Owner', role: 'owner', pin_hash: hashPin(process.env.OWNER_PIN || '1234') });
     if (process.env.SUPPORT_PIN) await store.addUser({ id: crypto.randomUUID(), username: 'pokitbio', name: 'PokitBio Support', role: 'owner', pin_hash: hashPin(process.env.SUPPORT_PIN) });
     await refreshUsers();
     console.log('Created first login: owner / ' + (process.env.OWNER_PIN ? '(OWNER_PIN)' : '1234'));
   }
-  app.listen(PORT, () => console.log(`${SHOP_NAME} running on port ${PORT} using ${store.kind}`));
+  app.listen(PORT, () => console.log(`${APP_NAME}${SHOP_NAME ? ' — ' + SHOP_NAME : ''} running on port ${PORT} using ${store.kind}`));
 })().catch(e => { console.error('Startup failed:', e); process.exit(1); });
